@@ -20,5 +20,9 @@
 - **Covers.** Load 250 px thumbnails from coverartarchive.org only when shown, with a link to the release. Never commit or pack them.
   Artist photos only from Wikimedia Commons, with the photographer and licence. Otherwise draw our own tile.
 - **Playback.** Visible official YouTube player, or open in YouTube/Spotify. No downloads, no background audio.
+- **Daily at 09:00 WIB.** The job runs at 08:23 WIB; `visible_from` makes the app reveal the list on time. A locked day never changes.
+- **Look: jukebox.** Picks are title strips with codes: A1 to A10 hits, B1 to B10 underground Indonesia, C1 to C10 underground global. Walnut,
+  cherry red, amber glow, cream paper. Small text by default with a text-size slider. Original artwork only, no real jukebox model.
+- **Links.** Spotify first, YouTube Music second, on every strip. Exact link when MusicBrainz has one, otherwise a search link.
 - **App.** Indonesian and English for every string, Galaxy Z Fold8 Wide first, credit "Vibe-coded by Snorbro".
 - **Checks.** `python -m pytest -q`. Tests never use the network or the real clock for their results.

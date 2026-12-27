@@ -72,7 +72,7 @@ def rank(days, reach=None, curators=None):
     size, chance = score.forecast(slope, sd, len(days))
     s = score.underground_score(chance, spike, [len(set((curators or {}).get(x["id"], []))) for x in info], None, [x["top"] for x in info])
     rows = [{**x, "recent": float(m[i, -7:].sum()), "per_day": float(m[i, -7:].mean()), "forecast": float(size[i]),
-             "chance": float(chance[i]), "spike": float(spike[i]), "score": float(s[i]), "reach": (reach or {}).get(x["id"])}
+             "chance": float(chance[i]), "spike": float(spike[i]), "score": float(s[i]), "row": m[i], "reach": (reach or {}).get(x["id"])}
             for i, x in enumerate(info)]
     return sorted(rows, key=lambda r: -r["score"])
 
@@ -192,6 +192,15 @@ def main():
                 r["reach"] = reach.get(r["id"])
         except Exception as e:
             notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
+    from . import picks as picker
+    today = picker.build(days, rows, picks, now)
+    if today["ready"]:
+        locked = path("picks", today["date"] + ".json")
+        if os.path.exists(locked):
+            today = load(locked)         # a locked day never changes, even if the job runs again
+        else:
+            save(locked, today)
+    save(path("today.json"), today)
     md = report(days, rows, picks, notes)
     with open(path("report.md"), "w", encoding="utf-8") as f:
         f.write(md)

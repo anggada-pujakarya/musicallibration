@@ -7,7 +7,7 @@ No music is hosted, downloaded or leaked here.
 
 ## How it works
 
-1. **Every day at 11:37 WIB** a GitHub Action reads ListenBrainz's public daily file (CC0), counts how many *different people*
+1. **Every day at 08:23 WIB** a GitHub Action reads ListenBrainz's public daily file (CC0), counts how many *different people*
    heard each artist and song, and saves only those counts to the `data` branch. Listener numbers are never saved.
 2. **Indonesian or global?** MusicBrainz's list of artists from Indonesia decides, refreshed weekly. Listens that ListenBrainz could
    not match are recognised by exact artist name, but only when the name is distinctive.
@@ -17,6 +17,9 @@ No music is hosted, downloaded or leaked here.
    numbers and marks down one-week spikes. No AI.
 5. **Curators.** KEXP's playlist API and the RSS feeds of Pop Hari Ini, ParaPOP, Whiteboard Journal, Musikeras, Sound Corners and
    Bandcamp Daily add a small bonus. Headlines and links only.
+6. **Daily picks at 09:00 WIB.** `today.json` holds 10 hit picks (A1 to A10), 10 underground Indonesia (B1 to B10), 10 underground
+   global (C1 to C10) and the Indonesia top 50. Each has a reason, a Spotify button and a YouTube Music button. From 28 saved days on,
+   every list is locked in `picks/` and never changed.
 
 ## Run the data test
 

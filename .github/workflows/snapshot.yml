@@ -2,7 +2,7 @@ name: Daily snapshot
 
 on:
   schedule:
-    - cron: '37 4 * * *'      # 11:37 WIB, after ListenBrainz has finished its daily file
+    - cron: '23 1 * * *'      # 08:23 WIB, so the list is ready before the app reveals it at 09:00
   push:
     branches: [main]
     paths: ['engine/**', '.github/workflows/snapshot.yml']

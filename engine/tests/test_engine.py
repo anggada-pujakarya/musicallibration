@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import lb_dump, run, score, sources
+from engine import lb_dump, picks, run, score, sources
 
 ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-e15c6b24bdb5", "0b426ef7-ea85-495e-8790-f5d6976731ee"
 DAY = "2026-12-26"
@@ -193,3 +193,62 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     run.main()
     assert calls.count("ok") == 1 and calls.count("bad") == 2     # saved days are kept, failed ones are tried again
     assert "user_id" not in (run.json.dumps(run.load(str(tmp_path / "data/days" / (DAY + ".json.gz")))))
+
+
+def test_links_fall_back_to_search_and_accept_only_real_song_links():
+    s = sources.search_links("Tenxi & Naykilla", "Garam & Madu / Sakit?")
+    assert s["spotify"]["url"] == "https://open.spotify.com/search/Tenxi%20%26%20Naykilla%20Garam%20%26%20Madu%20%2F%20Sakit%3F"
+    assert not s["ytmusic"]["exact"]
+    rel = lambda u, **k: {"url": {"resource": u}, **k}
+    good = "https://open.spotify.com/track/" + "a" * 22
+    got = sources.exact_links({"relations": [rel("https://evil.example/open.spotify.com/track/" + "a" * 22), rel("https://open.spotify.com/artist/" + "b" * 22),
+                                             rel("https://open.spotify.com/track/" + "c" * 22, ended=True), rel(good),
+                                             rel("https://music.youtube.com/watch?v=abcdefghijk")]})
+    assert got["spotify"] == {"url": good, "exact": True} and got["ytmusic"]["exact"]
+
+
+def test_album_links_are_not_used_for_a_song(monkeypatch):
+    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
+    kind = ["Album"]
+    album = {"relations": [{"url": {"resource": "https://open.spotify.com/album/" + "z" * 22}}]}
+
+    class R:
+        def __init__(s, b): s.b = b
+        def json(s): return s.b
+    monkeypatch.setattr(sources.net, "get", lambda u, **k: R({"first-release-date": "2026-11-27"} if "/recording/" in u else {**album, "release-group": {"primary-type": kind[0]}}))
+    assert sources.song_details("r", "x") == {"links": {}, "first": "2026-11-27"}
+    kind[0] = "Single"
+    assert sources.song_details("r", "x")["links"]["spotify"]["exact"]
+    assert sources.song_details("name:abc", "x")["first"] is None
+
+
+def many_days(n):
+    """Up-and-coming song by an Indonesian artist, a chart full of steady hits, and one foreign steady song."""
+    out = []
+    for j in range(n):
+        chart = [dict(rec=f"h{i}", title=f"H{i}", artist=f"Star {i}", release=None, artist_ids=[f"s{i}"], listeners=30 + (i + j) % 3, listens=90, indo=True) for i in range(50)]
+        chart += [dict(rec="up", title="Naik", artist="Up", release="relup", artist_ids=[ID1], listeners=2 + j // 3, listens=9, indo=True),
+                  dict(rec="flat", title="Datar", artist="Flat", release=None, artist_ids=["f"], listeners=5, listens=9, indo=False)]
+        art = [dict(id=ID1, name="Up", listens=9, listeners=2 + j, top_share=.2, indo=True)]
+        art += [dict(id=f"g{i}", name=f"G{i}", listens=50, listeners=20 + (i + j) % 5, top_share=.1, indo=False) for i in range(60)]
+        out.append({"totals": dict(day=f"d{j:02}", listens=1000, listeners=500, matched=.9, by_name=7, fans=100), "artists": art, "chart": chart,
+                    "songs": [dict(rec="up", title="Naik", artist="Up", release="relup", artist_ids=[ID1], listeners=3, listens=5, indo=True)]})
+    return out
+
+
+def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
+    days = many_days(28)
+    rows = run.rank(days, {ID1: 100, **{f"g{i}": 900 for i in range(60)}}, {})
+    now = dt.datetime(2027, 1, 14, 1, 23, tzinfo=dt.timezone.utc)
+    t = picks.build(days, rows, {ID1: ["Pop Hari Ini"]}, now, details=lambda rec, rel: {"links": {}, "first": "2027-01-01"})
+    assert t["date"] == "2027-01-14" and t["visible_from"] == "2027-01-14T09:00:00+07:00" and t["ready"]
+    a1 = t["hits"][0]
+    assert (a1["code"], a1["artist"], a1["song"]) == ("A1", "Up", "Naik")
+    assert a1["why"]["en"] == "2.7 to 9.7 listeners a day over 28 days. Picked by Pop Hari Ini."
+    assert a1["why"]["id"] == "2,7 ke 9,7 pendengar per hari dalam 28 hari. Dipilih Pop Hari Ini."
+    assert not {h["rec"] for h in t["hits"]} & {f"h{i}" for i in range(50)}       # never a song already in the top 50
+    assert t["underground_id"][0]["code"] == "B1" and t["underground_id"][0]["song"] == "Naik"
+    assert all(x["links"]["spotify"]["url"] and x["links"]["ytmusic"]["url"] for k in ("hits", "underground_id", "underground_global", "chart") for x in t[k])
+    assert not picks.build(days[:12], rows, {}, now, details=lambda *a: {"links": {}, "first": None})["ready"]
+    assert picks.build(days[:5], [], {}, now)["hits"] == []
+    run.json.dumps(t)

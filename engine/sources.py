@@ -5,6 +5,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
+from urllib.parse import quote
 
 from . import net
 
@@ -121,4 +122,48 @@ def mentions(items, names):
                 hit.add(by.get(" ".join(w[a:b])))
         for i in hit - {None}:
             out.setdefault(i, []).append(it)
+    return out
+
+
+def search_links(artist, title):
+    """Always works, needs no account or API: opens the Spotify or YouTube Music app on a search for this song."""
+    q = quote(f"{artist} {title}".strip(), safe="")
+    return {"spotify": {"url": f"https://open.spotify.com/search/{q}", "exact": False},
+            "ytmusic": {"url": f"https://music.youtube.com/search?q={q}", "exact": False}}
+
+
+EXACT = {"spotify": re.compile(r"^https://open\.spotify\.com/(track|album)/[A-Za-z0-9]{22}$"),
+         "ytmusic": re.compile(r"^https://music\.youtube\.com/(watch\?v=[\w-]{11}|playlist\?list=[\w-]+)$")}
+
+
+def exact_links(entity):
+    """Links people added to MusicBrainz for this song or release, checked against the only shapes we accept."""
+    out = {}
+    for rel in entity.get("relations") or []:
+        u = (rel.get("url") or {}).get("resource", "")
+        for k, shape in EXACT.items():
+            if not rel.get("ended") and shape.match(u) and k not in out:
+                out[k] = {"url": u, "exact": True}
+    return out
+
+
+def song_details(rec, release=None):
+    """{'links': exact links, 'first': first release date} from MusicBrainz. Empty when it has nothing or does not answer.
+
+    A release link is only used when the release is a single, because an album link would not open the song."""
+    out = {"links": {}, "first": None}
+    if not rec or rec.startswith("name:"):
+        return out
+    try:
+        r = net.get(f"https://musicbrainz.org/ws/2/recording/{rec}", tries=5, wait=3, params={"inc": "url-rels", "fmt": "json"}).json()
+        out["first"], out["links"] = r.get("first-release-date") or None, exact_links(r)
+        time.sleep(1.2)
+        if release and len(out["links"]) < 2:
+            r = net.get(f"https://musicbrainz.org/ws/2/release/{release}", tries=5, wait=3,
+                        params={"inc": "url-rels+release-groups", "fmt": "json"}).json()
+            if (r.get("release-group") or {}).get("primary-type") == "Single":
+                out["links"] = {**exact_links(r), **out["links"]}
+            time.sleep(1.2)
+    except RuntimeError as e:
+        print("MusicBrainz:", e)
     return out
