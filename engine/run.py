@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 
 import numpy as np
 
@@ -129,7 +130,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data")
     ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--minutes", type=float, default=100, help="start no new day after this long, so the list is always written")
     o = ap.parse_args()
+    began = time.monotonic()
+    spent = lambda: (time.monotonic() - began) / 60
     notes, now = [], dt.datetime.now(dt.timezone.utc)
     path = lambda *p: os.path.join(o.out, *p)
 
@@ -140,7 +144,8 @@ def main():
         art = {"updated": now.date().isoformat(), "complete": art["complete"] or not nxt, "next": nxt, "artists": found}
         if found:
             save(path("artists_id.json"), art)
-    notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete, continues next run)"))
+    notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete, continues next run)")
+                 + f", {spent():.0f} min")
     if not art["artists"]:
         raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.")
 
@@ -150,12 +155,16 @@ def main():
         d = load(path("days", day + ".json.gz"))
         return d is not None and (d["totals"].get("full_list", False) or not art["complete"])
     todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not done(d[0])]
-    for day, (g, size) in todo:
-        tmp = tempfile.mkdtemp()
+    for day, (g, size) in reversed(todo):       # newest first, so today's list never waits for old days
+        if spent() > o.minutes:
+            notes.append(f"Out of time before {day}, the next run carries on")
+            break
+        tmp, start = tempfile.mkdtemp(), spent()
         try:
             print(f"{day}: {size / 1e6:.0f} MB")
             a, s, c, t = lb_dump.aggregate(lb_dump.download(g, tmp), day, match)
             save(path("days", day + ".json.gz"), {"totals": {**t, "full_list": art["complete"]}, "artists": a, "songs": s, "chart": c})
+            notes.append(f"{day}: {size / 1e6:.0f} MB counted in {spent() - start:.1f} min")
         except Exception as e:  # one bad day must not lose the others
             notes.append(f"{day} failed: {type(e).__name__}: {e}")
         finally:

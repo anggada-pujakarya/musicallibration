@@ -3,7 +3,24 @@
 Finds songs that may get big in Indonesia, and small artists who are really growing, in Indonesia and worldwide. Legal sources only.
 No music is hosted, downloaded or leaked here.
 
-**Status: data engine only.** The Android app has not been started. Screens wait until the data test shows real rows.
+**Status: first version, collecting data.** Until 28 days are saved, the app calls its order a warm-up, not a prediction.
+
+## Install
+
+1. On the phone, open [Releases](https://github.com/anggada-pujakarya/musicallibration/releases/latest) and tap `Music-Predictioner-vX.apk`.
+2. Android asks once to allow installs from the browser. Allow it, then tap **Install**.
+3. Later versions: the app finds them itself, under **Setelan → Cek pembaruan** (Settings → Check for updates).
+
+## In the app
+
+- **Pilihan (Picks):** lanes A, B and C with the reason, the climb line, Spotify and YouTube Music buttons, genre filter and story card.
+- **Top 50:** what listeners of Indonesian music played over the last 7 days.
+- **Skor (Score):** the time machine. Every locked list with its hits and misses, next to a simple baseline.
+- **Setelan (Settings):** text size, 09:00 WIB notification, Spotify playlist, updates, sources. Widget: press and hold the home screen.
+
+**Save to a Spotify playlist (optional, needs Spotify Premium).** At
+[developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) create an app, tick **Web API**, set the Redirect URI to
+`musicpredictioner-login://callback`, then paste its Client ID in Settings. There is no secret, and the sign-in stays on the phone.
 
 ## How it works
 
@@ -21,10 +38,18 @@ No music is hosted, downloaded or leaked here.
    global (C1 to C10) and the Indonesia top 50. Each has a reason, a Spotify button and a YouTube Music button. From 28 saved days on,
    every list is locked in `picks/` and never changed.
 
-## Run the data test
+## Run the data job
 
-It runs by itself after every change to `engine/`. To run it by hand: **Actions → Daily snapshot → Run workflow**. The report appears
+It runs by itself every morning and after every change to `engine/`. The newest day is saved first, then older ones. To run it by hand: **Actions → Daily snapshot → Run workflow**. The report appears
 on the run page and as `report.md` in the `data` branch.
+
+## Release
+
+`git tag v1.2.3 && git push origin v1.2.3`, or **Actions → Release APK → Run workflow**. Write `RELEASE_NOTES.md` first. The signing key
+is made on the first release and kept encrypted in `signing/`, locked with the Actions secret `SIGNING_PASSPHRASE`. If that is lost, everyone has to
+uninstall before the next version.
+
+`Look at the app` runs the app in an Android emulator, folded and unfolded, with made-up sample data, and puts the pictures on the `look` branch.
 
 ## Development
 

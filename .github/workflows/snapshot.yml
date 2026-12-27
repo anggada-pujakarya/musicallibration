@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: snapshot
-  cancel-in-progress: false
+  cancel-in-progress: true       # a newer version of the engine replaces a run that is still busy
 
 jobs:
   snapshot:
@@ -44,22 +44,25 @@ jobs:
             mkdir -p data && git archive FETCH_HEAD | tar -x -C data
           fi
 
-      - name: Fetch, count and report
+      # Newest day first, saved straight away, so the app has its list even when filling in older days takes long.
+      - name: Newest day
+        timeout-minutes: 80
+        run: python -u -m engine.run --out data --days 1
+
+      - name: Save the newest day
+        if: always() && hashFiles('data/artists_id.json') != ''
+        run: bash .github/save-data.sh
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: Older days
         env:
           DAYS: ${{ inputs.days || '14' }}
-        timeout-minutes: 150        # leaves time to save what is done
-        run: python -u -m engine.run --out data --days "$DAYS"
+        timeout-minutes: 85
+        run: python -u -m engine.run --out data --days "$DAYS" --minutes 60
 
-      # The data branch always holds one single commit, so the repo never grows with old copies.
-      - name: Save to the data branch
+      - name: Save all days
         if: always() && hashFiles('data/artists_id.json') != ''
-        run: |
-          cd data
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -qm "Snapshot $(date -u +%F)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
-            push -qf "https://github.com/$GITHUB_REPOSITORY" data
+        run: bash .github/save-data.sh
         env:
           TOKEN: ${{ github.token }}
