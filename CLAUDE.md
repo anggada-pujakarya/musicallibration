@@ -12,6 +12,8 @@
 - **Two underground lanes:** Indonesia and Global. ListenBrainz has few Indonesian listeners, so big pop and dangdut names can look
   tiny there. Never call an artist "underground" from ListenBrainz numbers alone; drop AMI nominees and other known names.
 - **"Listeners of Indonesian music" is one day of listening,** never a guess about a person. The group is not saved anywhere.
+- **Match by name only when the name is unique in MusicBrainz worldwide.** Otherwise Korea's SEVENTEEN counts for Indonesia's Seventeen.
+- **One download connection to MetaBrainz, never more.** Their server sends about 0.9 MB/s. Resume and save as you go instead.
 - **Honest numbers.** Missing is "-", never 0. Under 28 days of history, say "collecting data". Every pick is locked with its date.
   The model's chance is not shown as a percentage until real outcomes confirm it. `simulate.py` results are never quoted as
   real accuracy.

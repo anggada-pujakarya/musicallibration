@@ -273,7 +273,8 @@ def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
 def test_artist_list_from_the_public_file(tmp_path, monkeypatch):
     rows = [{"id": "a", "name": "Hindia", "country": "ID", "area": {"iso-3166-1-codes": ["ID"]}, "genres": [{"name": "indie pop", "count": 2}], "life-span": {"begin": "2018"}},
             {"id": "b", "name": "Kota", "country": None, "area": {"iso-3166-2-codes": ["ID-JK"]}},
-            {"id": "c", "name": "ID", "country": "US", "area": {"iso-3166-1-codes": ["US"]}, "disambiguation": "ID"}]
+            {"id": "c", "name": "ID", "country": "US", "area": {"iso-3166-1-codes": ["US"]}, "disambiguation": "ID"},
+            {"id": "d", "name": "KOTA", "country": "KR", "area": None}]
     body = "\n".join(run.json.dumps(r) for r in rows).encode()
 
     def fetch(u, path):
@@ -288,7 +289,8 @@ def test_artist_list_from_the_public_file(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, "MIN_ARTISTS", 2)
     got = sources.indonesian_artists({"a": {"name": "old", "added": "2026-12-01"}, "z": {"name": "Kept"}}, "2026-12-27", str(tmp_path))
     assert set(got) == {"a", "b", "z"} and got["b"]["added"] == "2026-12-27"
-    assert got["a"] == {"name": "Hindia", "begin": "2018", "genre": "indie", "added": "2026-12-01"}
+    assert got["a"] == {"name": "Hindia", "begin": "2018", "genre": "indie", "added": "2026-12-01", "unique": True}
+    assert not got["b"]["unique"]            # a Korean act has the same name, so text alone proves nothing
     monkeypatch.setattr(sources, "MIN_ARTISTS", 3)
     with pytest.raises(RuntimeError, match="not trusted"):
         sources.indonesian_artists({}, "2026-12-27", str(tmp_path))

@@ -1,14 +1,16 @@
 """The smaller sources. Every one is a public API or an RSS feed; no page scraping."""
 import datetime as dt
-import json
 import os
 import re
 import tarfile
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
+from collections import Counter
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
+
+import orjson
 
 from . import genres, net
 
@@ -37,27 +39,30 @@ def indonesian_artists(old, today, folder):
     """Every artist MusicBrainz places in Indonesia, read from its own public artist file (CC0; genres CC BY-NC-SA).
 
     Asking the API page by page fails from GitHub, where MusicBrainz mostly answers "busy". The file is about 1.8 GB and takes
-    some 35 minutes, so it is read once a week. Artists already known are never removed. `added` is the day we first knew them."""
+    some 35 minutes, so it is read once a week. Artists already known are never removed. `added` is the day we first knew them.
+    `unique` says that no other artist in the world has the same name. Only then may a listen be matched by name alone, or
+    Korea's SEVENTEEN would count for Indonesia's Seventeen."""
     last = net.get(DUMPS + "LATEST").text.strip()
     path = os.path.join(folder, "artist.tar.xz")
     net.fetch(f"{DUMPS}{last}/artist.tar.xz", path)
-    found, n = dict(old or {}), 0
+    found, n, names = dict(old or {}), 0, Counter()
     with tarfile.open(path, "r|xz") as tar:
         for m in tar:
             if m.name != "mbdump/artist":
                 continue
             for line in tar.extractfile(m):
-                if b'"ID"' not in line and b'"ID-' not in line:        # quick look before reading the whole entry
-                    continue
-                a = json.loads(line)
+                a = orjson.loads(line)
+                names[a["name"].strip().lower()] += 1
                 if from_indonesia(a):
                     n += 1
-                    names = [g["name"] for g in sorted(a.get("genres") or [], key=lambda g: -g.get("count", 0))]
-                    found[a["id"]] = {"name": a["name"], "begin": (a.get("life-span") or {}).get("begin"), "genre": genres.family(names),
+                    tags = [g["name"] for g in sorted(a.get("genres") or [], key=lambda g: -g.get("count", 0))]
+                    found[a["id"]] = {"name": a["name"], "begin": (a.get("life-span") or {}).get("begin"), "genre": genres.family(tags),
                                       "added": (found.get(a["id"]) or {}).get("added") or today}
     os.remove(path)
     if n < MIN_ARTISTS:
         raise RuntimeError(f"only {n} Indonesian artists in the MusicBrainz file, so it is not trusted")
+    for x in found.values():
+        x["unique"] = names[x["name"].strip().lower()] == 1
     return found
 
 

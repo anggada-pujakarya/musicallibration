@@ -158,7 +158,7 @@ def main():
     if not art["artists"]:
         raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.\n" + "\n".join(notes))
 
-    match = {i: x["name"] if sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
+    match = {i: x["name"] if x.get("unique") and sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
     def done(day):
         """A day counted with a half-finished artist list is counted again once the list is complete."""
         d = load(path("days", day + ".json.gz"))
