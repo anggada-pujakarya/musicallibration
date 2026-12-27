@@ -1,0 +1,205 @@
+"""Daily job: save the missing days, then write a report with real rows.
+
+    python -m engine.run --out data --days 14
+"""
+import argparse
+import datetime as dt
+import gzip
+import json
+import os
+import shutil
+import tempfile
+
+import numpy as np
+
+from . import lb_dump, score, sources
+
+KEEP_DAYS = 42
+ARTISTS_MAX_AGE = 7
+# How many lifetime ListenBrainz listeners still counts as "underground". Below the low end there is too little to measure.
+REACH = {"ID": (5, 300), "GLOBAL": (50, 3000)}
+MIN_WEEK = {"ID": 3, "GLOBAL": 12}  # listener-days needed in the recent window
+
+
+def load(p, default=None):
+    try:
+        with (gzip.open if p.endswith(".gz") else open)(p, "rt", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def save(p, obj):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with (gzip.open if p.endswith(".gz") else open)(p + ".tmp" + (".gz" if p.endswith(".gz") else ""), "wt", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(p + ".tmp" + (".gz" if p.endswith(".gz") else ""), p)
+
+
+def matrix(days):
+    """Listeners per artist per day. A day an artist is missing from is 0 only for Indonesian artists, who are always kept;
+    other artists may simply have been under the save limit, so they need to be present on most days."""
+    ids, info = {}, []
+    for d in days:
+        for a in d["artists"]:
+            if a["id"] not in ids:
+                ids[a["id"]] = len(info)
+                info.append({"id": a["id"], "name": a["name"], "indo": a["indo"], "top": 0.0, "seen": 0})
+    m, floor = np.zeros((len(info), len(days))), lb_dump.ARTIST_MIN_LISTENERS - 1
+    for j, d in enumerate(days):
+        here = set()
+        for a in d["artists"]:
+            i = ids[a["id"]]
+            m[i, j] = a["listeners"]
+            info[i]["seen"] += 1
+            info[i]["top"] = max(info[i]["top"], a["top_share"]) if a["listeners"] >= 5 else info[i]["top"]
+            info[i]["name"] = info[i]["name"] or a["name"]
+            here.add(i)
+        for i, x in enumerate(info):
+            if i not in here and not x["indo"]:
+                m[i, j] = floor / 2  # somewhere between 0 and the limit; the middle avoids inventing a jump from zero
+    return info, m, np.array([d["totals"]["listeners"] for d in days], float)
+
+
+def rank(days, reach=None, curators=None):
+    if len(days) < score.MIN_DAYS:
+        return []
+    days = days[-score.GOOD_DAYS:]
+    info, m, site = matrix(days)
+    keep = np.flatnonzero(m[:, -7:].sum(1) >= min(MIN_WEEK.values()))
+    info, m = [info[i] for i in keep], m[keep]
+    slope, sd, spike = score.trend(m, site)
+    size, chance = score.forecast(slope, sd, len(days))
+    s = score.underground_score(chance, spike, [len(set((curators or {}).get(x["id"], []))) for x in info], None, [x["top"] for x in info])
+    rows = [{**x, "recent": float(m[i, -7:].sum()), "per_day": float(m[i, -7:].mean()), "forecast": float(size[i]),
+             "chance": float(chance[i]), "spike": float(spike[i]), "score": float(s[i]), "reach": (reach or {}).get(x["id"])}
+            for i, x in enumerate(info)]
+    return sorted(rows, key=lambda r: -r["score"])
+
+
+def lane(rows, which, n=10):
+    lo, hi = REACH[which]
+    return [r for r in rows if r["indo"] == (which == "ID") and r["recent"] >= MIN_WEEK[which]
+            and r["reach"] is not None and lo <= r["reach"] <= hi][:n]
+
+
+def indonesia_chart(days, n=50):
+    """Songs by listener-days among listeners of Indonesian music over the last 7 days. Free stand-in for a national chart."""
+    by = {}
+    for d in days[-7:]:
+        for x in d.get("chart", []):
+            y = by.setdefault(x["rec"], {**x, "listeners": 0, "listens": 0})
+            y["listeners"] += x["listeners"]
+            y["listens"] += x["listens"]
+    return sorted(by.values(), key=lambda x: (-x["listeners"], -x["listens"], x["rec"]))[:n]
+
+
+def table(head, rows):
+    esc = lambda v: str(v).replace("|", "/").replace("\n", " ")
+    return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(map(esc, r)) + " |" for r in rows]) + "\n"
+
+
+def report(days, rows, picks, notes):
+    last = days[-1]
+    t, indo = last["totals"], [a for a in last["artists"] if a["indo"]]
+    songs = [s for s in last["songs"] if s["indo"]]
+    out = [f"# Data test, {t['day']} (UTC)\n",
+           f"- {t['listens']:,} fresh listens by {t['listeners']:,} people; {t['matched']:.0%} matched to a known song",
+           f"- {t['by_name']:,} more Indonesian listens recognised by artist name only",
+           f"- Listeners of Indonesian music that day: **{t['fans']:,}**",
+           f"- Indonesian artists heard that day: **{len(indo)}**; Indonesian songs: **{len(songs)}**",
+           f"- Days saved: {len(days)} ({days[0]['totals']['day']} to {t['day']})"] + [f"- {n}" for n in notes]
+    seven = min(7, len(days))
+    out += [f"\n## Indonesia chart, last {seven} days, among listeners of Indonesian music\n",
+            table(["#", "Artist", "Song", "Listener-days", "From"], [[i + 1, x["artist"], x["title"], x["listeners"], "ID" if x["indo"] else "abroad"]
+                                                             for i, x in enumerate(indonesia_chart(days))])]
+    out += [f"\n## Indonesian songs on {t['day']}, by different listeners worldwide\n",
+            table(["#", "Artist", "Song", "Listeners", "Plays"], [[i + 1, s["artist"], s["title"], s["listeners"], s["listens"]] for i, s in enumerate(songs[:25])])]
+    if rows:
+        wait = "" if len(days) >= score.GOOD_DAYS else f"Collecting data: {len(days)} of {score.GOOD_DAYS} days. This order is a test, not a prediction.\n"
+        for which, title in (("ID", "Underground Indonesia"), ("GLOBAL", "Underground Global")):
+            out += [f"\n## {title}\n", wait,
+                    table(["#", "Artist", "Lifetime listeners", "Listeners a day", "28-day forecast", "One-off spike?", "Curators"],
+                          [[i + 1, r["name"], r["reach"], f"{r['per_day']:.1f}", f"{r['forecast']:.2f}x", "maybe" if r["spike"] > 1 else "no",
+                            ", ".join(sorted(set(picks.get(r["id"], [])))) or "-"] for i, r in enumerate(lane(rows, which))])]
+    return "\n".join(out) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="data")
+    ap.add_argument("--days", type=int, default=14)
+    o = ap.parse_args()
+    notes, now = [], dt.datetime.now(dt.timezone.utc)
+    path = lambda *p: os.path.join(o.out, *p)
+
+    art = load(path("artists_id.json"), {"updated": None, "complete": False, "artists": {}})
+    if not art["complete"] or (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE:
+        found, complete = sources.indonesian_artists(art["artists"])
+        art = {"updated": now.date().isoformat(), "complete": complete, "artists": found}
+        if found:
+            save(path("artists_id.json"), art)
+    notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete, continues next run)"))
+    if not art["artists"]:
+        raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.")
+
+    match = {i: x["name"] if sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
+    todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not os.path.exists(path("days", d[0] + ".json.gz"))]
+    for day, (g, size) in todo:
+        tmp = tempfile.mkdtemp()
+        try:
+            print(f"{day}: {size / 1e6:.0f} MB")
+            a, s, c, t = lb_dump.aggregate(lb_dump.download(g, tmp), day, match)
+            save(path("days", day + ".json.gz"), {"totals": t, "artists": a, "songs": s, "chart": c})
+        except Exception as e:  # one bad day must not lose the others
+            notes.append(f"{day} failed: {type(e).__name__}: {e}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    names = sorted(os.listdir(path("days"))) if os.path.isdir(path("days")) else []
+    for old in names[:-KEEP_DAYS]:
+        os.remove(path("days", old))
+    days = [load(path("days", n)) for n in names[-score.GOOD_DAYS:]]
+    if not days:
+        raise SystemExit("No daily file could be read:\n" + "\n".join(notes))
+
+    known = {a["id"]: a["name"] for d in days for a in d["artists"] if a["name"]}
+    known.update({i: x["name"] for i, x in art["artists"].items()})
+    picks = {}
+    try:
+        k = sources.kexp_picks(now - dt.timedelta(days=7))
+        for i in k:
+            picks.setdefault(i, []).append("KEXP")
+        notes.append(f"KEXP: {len(k)} artists aired")
+    except Exception as e:
+        notes.append(f"KEXP failed: {type(e).__name__}: {e}")
+    for f in sources.FEEDS:
+        try:
+            items = sources.parse_feed(sources.net.get(f["url"], tries=2).content)
+            pool = {i: n for i, n in known.items() if (i in art["artists"]) == (f["scope"] == "ID")}
+            hit = sources.mentions(items, pool)
+            for i in hit:
+                picks.setdefault(i, []).append(f["name"])
+            notes.append(f"{f['name']}: {len(items)} headlines, {len(hit)} artists recognised")
+        except Exception as e:
+            notes.append(f"{f['name']} failed: {type(e).__name__}: {e}")
+
+    rows = rank(days, None, picks)
+    if rows:
+        ask = [r["id"] for r in rows if r["indo"]] + [r["id"] for r in rows if not r["indo"]][:3000]
+        try:
+            reach = sources.reach(ask)
+            for r in rows:
+                r["reach"] = reach.get(r["id"])
+        except Exception as e:
+            notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
+    md = report(days, rows, picks, notes)
+    with open(path("report.md"), "w", encoding="utf-8") as f:
+        f.write(md)
+    print(md)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(md)
+
+
+if __name__ == "__main__":
+    main()
