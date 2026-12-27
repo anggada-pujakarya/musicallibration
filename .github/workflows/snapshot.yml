@@ -22,7 +22,7 @@ concurrency:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v5
 
@@ -47,10 +47,12 @@ jobs:
       - name: Fetch, count and report
         env:
           DAYS: ${{ inputs.days || '14' }}
-        run: python -m engine.run --out data --days "$DAYS"
+        timeout-minutes: 150        # leaves time to save what is done
+        run: python -u -m engine.run --out data --days "$DAYS"
 
       # The data branch always holds one single commit, so the repo never grows with old copies.
       - name: Save to the data branch
+        if: always() && hashFiles('data/artists_id.json') != ''
         run: |
           cd data
           git init -q -b data

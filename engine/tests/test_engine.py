@@ -171,7 +171,7 @@ def test_report_and_lanes():
 
 
 def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, capsys):
-    calls = []
+    calls, left = [], [200]                       # the artist list is only complete on the second run
 
     def download(g, folder):
         calls.append(g)
@@ -182,7 +182,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
         return [p]
     monkeypatch.setattr(lb_dump, "available_days", lambda: {DAY: ("ok", 9e8), "2026-12-25": ("bad", 9e8)})
     monkeypatch.setattr(lb_dump, "download", download)
-    monkeypatch.setattr(sources, "indonesian_artists", lambda old: ({ID1: {"name": "Bernadya"}, ID2: {"name": "Hindia"}}, True))
+    monkeypatch.setattr(sources, "indonesian_artists", lambda old, off: ({ID1: {"name": "Bernadya"}, ID2: {"name": "Hindia"}}, left.pop(0) if left else 0))
     monkeypatch.setattr(sources, "kexp_picks", lambda since: {G1: 2})
     monkeypatch.setattr(sources.net, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "sum.md"))
@@ -191,7 +191,9 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     out = capsys.readouterr().out
     assert "| 1 | Bernadya | A | 2 | 10 |" in out and "2026-12-25 failed" in out and "Pop Hari Ini failed" in out
     run.main()
-    assert calls.count("ok") == 1 and calls.count("bad") == 2     # saved days are kept, failed ones are tried again
+    assert calls.count("ok") == 2                                 # counted again, now with the full artist list
+    run.main()
+    assert calls.count("ok") == 2 and calls.count("bad") == 3     # finished days are kept, failed ones are tried again
     assert "user_id" not in (run.json.dumps(run.load(str(tmp_path / "data/days" / (DAY + ".json.gz")))))
 
 
@@ -252,3 +254,18 @@ def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
     assert not picks.build(days[:12], rows, {}, now, details=lambda *a: {"links": {}, "first": None})["ready"]
     assert picks.build(days[:5], [], {}, now)["hits"] == []
     run.json.dumps(t)
+
+
+def test_artist_list_stops_on_time_and_resumes(monkeypatch):
+    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
+    asked = []
+
+    class R:
+        def __init__(s, o): s.o = o
+        def json(s): return {"count": 250, "artists": [{"id": f"a{s.o}", "name": f"N{s.o}"}]}
+    monkeypatch.setattr(sources.net, "get", lambda u, params, **k: asked.append(params["offset"]) or R(params["offset"]))
+    ticks = iter([0, 10, 10, 9999])
+    found, nxt = sources.indonesian_artists({}, 0, clock=lambda: next(ticks))
+    assert nxt == 200 and set(found) == {"a0", "a100"}
+    found, nxt = sources.indonesian_artists(found, nxt)
+    assert nxt == 0 and asked == [0, 100, 200] and len(found) == 3

@@ -23,22 +23,27 @@ FEEDS = [
 ]
 
 
-def indonesian_artists(old=None):
-    """Every artist MusicBrainz lists under Indonesia. A failed page never removes artists already known."""
-    found, offset, total, complete = dict(old or {}), 0, 1, True
+def indonesian_artists(old=None, offset=0, minutes=15, clock=time.monotonic):
+    """Every artist MusicBrainz lists under Indonesia. Returns (artists, next_offset); next_offset is 0 when the list is complete.
+
+    MusicBrainz often answers "busy", so this stops after `minutes` and the next run carries on from the same place.
+    Artists already known are never removed."""
+    found, total, end = dict(old or {}), offset + 1, clock() + minutes * 60
     while offset < total:
+        if clock() > end:
+            print(f"MusicBrainz: out of time at {offset} of {total}")
+            return found, offset
         try:
-            b = net.get(MB, tries=8, wait=4, params={"query": "country:ID", "limit": 100, "offset": offset, "fmt": "json"}).json()
+            b = net.get(MB, tries=8, wait=2, params={"query": "country:ID", "limit": 100, "offset": offset, "fmt": "json"}).json()
         except RuntimeError as e:
             print("MusicBrainz stopped early:", e)
-            complete = False
-            break
+            return found, offset or 1
         total = b["count"]
         for a in b["artists"]:
             found[a["id"]] = {"name": a["name"], "begin": (a.get("life-span") or {}).get("begin")}
         offset += 100
         time.sleep(1.2)  # their limit is one request a second
-    return found, complete
+    return found, 0
 
 
 def reach(ids):

@@ -133,10 +133,11 @@ def main():
     notes, now = [], dt.datetime.now(dt.timezone.utc)
     path = lambda *p: os.path.join(o.out, *p)
 
-    art = load(path("artists_id.json"), {"updated": None, "complete": False, "artists": {}})
-    if not art["complete"] or (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE:
-        found, complete = sources.indonesian_artists(art["artists"])
-        art = {"updated": now.date().isoformat(), "complete": complete, "artists": found}
+    art = {"updated": None, "complete": False, "next": 0, "artists": {}, **load(path("artists_id.json"), {})}
+    stale = art["updated"] and (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE
+    if not art["complete"] or art["next"] or stale:
+        found, nxt = sources.indonesian_artists(art["artists"], art["next"] if art["next"] > 1 else 0)
+        art = {"updated": now.date().isoformat(), "complete": art["complete"] or not nxt, "next": nxt, "artists": found}
         if found:
             save(path("artists_id.json"), art)
     notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete, continues next run)"))
@@ -144,13 +145,17 @@ def main():
         raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.")
 
     match = {i: x["name"] if sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
-    todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not os.path.exists(path("days", d[0] + ".json.gz"))]
+    def done(day):
+        """A day counted with a half-finished artist list is counted again once the list is complete."""
+        d = load(path("days", day + ".json.gz"))
+        return d is not None and (d["totals"].get("full_list", False) or not art["complete"])
+    todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not done(d[0])]
     for day, (g, size) in todo:
         tmp = tempfile.mkdtemp()
         try:
             print(f"{day}: {size / 1e6:.0f} MB")
             a, s, c, t = lb_dump.aggregate(lb_dump.download(g, tmp), day, match)
-            save(path("days", day + ".json.gz"), {"totals": t, "artists": a, "songs": s, "chart": c})
+            save(path("days", day + ".json.gz"), {"totals": {**t, "full_list": art["complete"]}, "artists": a, "songs": s, "chart": c})
         except Exception as e:  # one bad day must not lose the others
             notes.append(f"{day} failed: {type(e).__name__}: {e}")
         finally:
