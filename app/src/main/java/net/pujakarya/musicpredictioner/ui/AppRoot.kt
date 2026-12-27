@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -164,7 +165,10 @@ private fun TopKeys(vm: AppViewModel, s: UiState) {
                 contentAlignment = Alignment.Center,
             ) { KeyText(tabName(t), if (on) Juke.Walnut else Juke.Cream) }
         }
-        TextSizeSlider(s.textScale, vm::textScale, Modifier.weight(1f).padding(start = 8.dp))
+        // The slider needs room to be dragged. Where there is none it is still in Settings.
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (maxWidth >= 120.dp) TextSizeSlider(s.textScale, vm::textScale, Modifier.fillMaxWidth().padding(start = 8.dp))
+        }
         LangButton(s.lang, vm::lang)
     }
 }
@@ -446,7 +450,7 @@ private fun ColumnScope.SettingsList(vm: AppViewModel, s: UiState, big: Boolean)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) vm.notify(true) else vm.notifyRefused() }
     var id by remember(s.spotifyId) { mutableStateOf(s.spotifyId) }
     Column(Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (!big) TextSizeSlider(s.textScale, vm::textScale, Modifier.fillMaxWidth().padding(horizontal = 6.dp))
+        TextSizeSlider(s.textScale, vm::textScale, Modifier.fillMaxWidth().padding(horizontal = 6.dp))
         Paper {
             Toggle(tr("Notifikasi pukul 09.00 WIB", "Notification at 09.00 WIB"), tr("Saat daftar baru sudah ada. Bisa terlambat beberapa menit.", "When the new list is in. It can be a few minutes late."), s.notify) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.notify(on)

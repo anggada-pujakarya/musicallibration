@@ -1,0 +1,1 @@
+{"score": {"closed_days": 1, "hits": {"right": 3, "of": 7}, "baseline": {"right": 2, "of": 7}, "underground_id": {"right": 1, "of": 4}, "underground_global": {"right": 0, "of": 0}}, "days": [{"date": "2026-12-28", "closed": true, "results": {"A1": {"state": "right"}, "A2": {"state": "wrong"}, "A3": {"state": "right"}, "B1": {"state": "right"}, "C1": {"state": "unknown"}}}]}
