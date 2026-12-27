@@ -197,8 +197,12 @@ def main():
                 r["reach"] = reach.get(r["id"])
         except Exception as e:
             notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
-    from . import picks as picker
+    from . import genres, outcomes, picks as picker
     today = picker.build(days, rows, picks, now)
+    known_genres = load(path("genres.json"), {})
+    genres.fill(known_genres, [x["artist_id"] for k in picker.LISTS for x in today[k] if x.get("artist_id")], dt.date.fromisoformat(today["date"]))
+    save(path("genres.json"), known_genres)
+    picker.add_genres(today, known_genres)
     if today["ready"]:
         locked = path("picks", today["date"] + ".json")
         if os.path.exists(locked):
@@ -206,6 +210,16 @@ def main():
         else:
             save(locked, today)
     save(path("today.json"), today)
+
+    results = load(path("results.json"), {"days": []})
+    final = {j["date"]: j for j in results["days"] if j["closed"]}      # a closed day keeps its verdict for good
+    all_days = [load(path("days", n)) for n in names[-KEEP_DAYS:]]
+    folder = path("picks")
+    for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if n[:10] not in final:
+            final[n[:10]] = outcomes.judge(load(path("picks", n)), all_days, dt.date.fromisoformat(today["date"]))
+    judged = [final[d] for d in sorted(final)]
+    save(path("results.json"), {"updated": now.isoformat(timespec="seconds"), "score": outcomes.scoreboard(judged), "days": judged})
     md = report(days, rows, picks, notes)
     with open(path("report.md"), "w", encoding="utf-8") as f:
         f.write(md)

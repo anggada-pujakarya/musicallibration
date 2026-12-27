@@ -4,3 +4,13 @@ __pycache__/
 local.properties
 .gradle/
 build/
+/app/build/
+captures/
+*.apk
+*.aab
+.idea/
+*.iml
+# Signing: only the encrypted key is committed
+*.jks
+*.keystore
+!signing/*.enc

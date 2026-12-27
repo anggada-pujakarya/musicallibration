@@ -76,10 +76,11 @@ def best_song(days, artist_id):
     return max(by.values(), key=lambda x: (x["listeners"], x["rec"]), default=None)
 
 
-def strip(code, artist, song, release, rec, details, reason, curators):
+def strip(code, artist, song, release, rec, details, reason, curators, row=(), artist_id=None):
     cover = f"https://coverartarchive.org/release/{release}/front-250" if release else None
     return {"code": code, "artist": artist, "song": song, "rec": rec, "cover": cover, "first_release": details["first"], "why": reason,
-            "links": {**sources.search_links(artist, song or ""), **details["links"]}, "curators": sorted(set(curators))}
+            "links": {**sources.search_links(artist, song or ""), **details["links"]}, "curators": sorted(set(curators)),
+            "line": [round(float(v), 1) for v in row], "artist_id": artist_id}
 
 
 def build(days, artist_rows, curators, now, details=sources.song_details):
@@ -87,6 +88,7 @@ def build(days, artist_rows, curators, now, details=sources.song_details):
     out = {"schema": 1, "made": now.isoformat(timespec="seconds"), "days_saved": seen, "days_needed": score.GOOD_DAYS, "ready": seen >= score.GOOD_DAYS}
     here = now.astimezone(WIB)
     out["date"] = here.date().isoformat()
+    out["line_from"] = days[-seen]["totals"]["day"] if days else None
     out["visible_from"] = here.replace(hour=REVEAL_HOUR, minute=0, second=0, microsecond=0).isoformat()
 
     short, plain = hits(days, artist_rows, curators)
@@ -103,7 +105,8 @@ def build(days, artist_rows, curators, now, details=sources.song_details):
         used.add(r["artist"])
         c = [x for a in r["artist_ids"] or [] for x in curators.get(a, [])]
         reason = why(*per_day(r["row"]), seen, *([f"Picked by {', '.join(sorted(set(c)))}"], [f"Dipilih {', '.join(sorted(set(c)))}"]) if c else ((), ()))
-        out["hits"].append(strip(f"A{len(out['hits']) + 1}", r["artist"], r["title"], r.get("release"), r["rec"], r["d"], reason, c))
+        out["hits"].append(strip(f"A{len(out['hits']) + 1}", r["artist"], r["title"], r.get("release"), r["rec"], r["d"], reason, c, r["row"],
+                                 (r["artist_ids"] or [None])[0]))
         if len(out["hits"]) == 10:
             break
     out["baseline"] = plain
@@ -115,10 +118,21 @@ def build(days, artist_rows, curators, now, details=sources.song_details):
             d = details(s["rec"], s.get("release")) if s else {"links": {}, "first": None}
             c = curators.get(r["id"], [])
             reason = why(*per_day(r["row"]), seen, *([f"Picked by {', '.join(sorted(set(c)))}"], [f"Dipilih {', '.join(sorted(set(c)))}"]) if c else ((), ()))
-            x = strip(f"{letter}{i + 1}", r["name"], s["title"] if s else None, s.get("release") if s else None, s["rec"] if s else None, d, reason, c)
-            out[key].append({**x, "artist_id": r["id"], "lifetime_listeners": r["reach"]})
+            x = strip(f"{letter}{i + 1}", r["name"], s["title"] if s else None, s.get("release") if s else None, s["rec"] if s else None, d, reason, c, r["row"], r["id"])
+            out[key].append({**x, "lifetime_listeners": r["reach"], "base": round(float(np.mean(r["row"])), 3)})
     chart = run.indonesia_chart(days, CHART_TOP)
     out["chart"] = [{"rank": i + 1, "artist": x["artist"], "song": x["title"], "rec": x["rec"], "indonesian": x["indo"], "listeners": x["listeners"],
+                     "artist_id": (x["artist_ids"] or [None])[0],
                      "cover": f"https://coverartarchive.org/release/{x['release']}/front-250" if x.get("release") else None,
                      "links": sources.search_links(x["artist"], x["title"])} for i, x in enumerate(chart)]
     return out
+
+
+LISTS = ("hits", "underground_id", "underground_global", "chart")
+
+
+def add_genres(day, cache):
+    for key in LISTS:
+        for x in day[key]:
+            x["genre"] = (cache.get(x.get("artist_id")) or [None])[0]
+    return day

@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import lb_dump, picks, run, score, sources
+from engine import genres, lb_dump, outcomes, picks, run, score, sources
 
 ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-e15c6b24bdb5", "0b426ef7-ea85-495e-8790-f5d6976731ee"
 DAY = "2026-12-26"
@@ -246,6 +246,7 @@ def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
     assert t["date"] == "2027-01-14" and t["visible_from"] == "2027-01-14T09:00:00+07:00" and t["ready"]
     a1 = t["hits"][0]
     assert (a1["code"], a1["artist"], a1["song"]) == ("A1", "Up", "Naik")
+    assert len(a1["line"]) == 28 and a1["artist_id"] == ID1 and t["line_from"] == "d00"
     assert a1["why"]["en"] == "2.7 to 9.7 listeners a day over 28 days. Picked by Pop Hari Ini."
     assert a1["why"]["id"] == "2,7 ke 9,7 pendengar per hari dalam 28 hari. Dipilih Pop Hari Ini."
     assert not {h["rec"] for h in t["hits"]} & {f"h{i}" for i in range(50)}       # never a song already in the top 50
@@ -269,3 +270,38 @@ def test_artist_list_stops_on_time_and_resumes(monkeypatch):
     assert nxt == 200 and set(found) == {"a0", "a100"}
     found, nxt = sources.indonesian_artists(found, nxt)
     assert nxt == 0 and asked == [0, 100, 200] and len(found) == 3
+
+
+def test_genre_families_and_cache(monkeypatch):
+    f = genres.family
+    assert [f([x]) for x in ("dangdut koplo", "pop punk", "death metal", "indie pop", "pop rock", "k-pop", "hip hop", "field recording")] == \
+        ["dangdut", "punk", "metal", "indie", "rock", "pop", "hiphop", None]
+    assert f([]) is None and f(["unheard-of", "city pop"]) == "jazzsoul"
+    monkeypatch.setattr(genres.time, "sleep", lambda s: None)
+    asked, day = [], dt.date(2027, 1, 14)
+    cache = {"old": ["pop", "2026-11-01"], "new": ["rock", "2027-01-10"]}
+    genres.fill(cache, ["old", "new", "x", "x"], day, ask=lambda a: asked.append(a) or None)
+    assert asked == ["old", "x"] and cache["x"] == [None, "2027-01-14"] and cache["new"][0] == "rock"
+
+
+def test_outcomes_are_right_wrong_or_open():
+    d0 = dt.date(2027, 1, 14)
+    song = lambda rec, n: dict(rec=rec, title=rec, artist=rec, release=None, artist_ids=[], listeners=n, listens=n, indo=True)
+
+    def saved(j):
+        steady = [song(f"h{i}", 30) for i in range(49)]
+        late = [song("win", 99)] if j >= 10 else []
+        return {"totals": {"day": (d0 + dt.timedelta(days=j)).isoformat()}, "chart": steady + late + [song("edge", 20), song("lose", 2)],
+                "artists": [dict(id="up", listeners=4), dict(id="flat", listeners=2)]}
+    days = [saved(j) for j in range(-10, 30)]
+    pick = lambda c, **k: {"code": c, "rec": None, "artist_id": None, **k}
+    locked = {"date": d0.isoformat(), "hits": [pick("A1", rec="win"), pick("A2", rec="lose")], "baseline": ["lose", "win"],
+              "underground_id": [pick("B1", artist_id="up", base=2), pick("B2", artist_id="flat", base=2)],
+              "underground_global": [pick("C1", artist_id="gone", base=0)]}
+    early = outcomes.judge(locked, days[:15], d0 + dt.timedelta(days=5))
+    assert {r["state"] for r in early["results"].values()} == {"open"} and outcomes.scoreboard([early])["closed_days"] == 0
+    end = outcomes.judge(locked, days, d0 + dt.timedelta(days=29))
+    assert {c: r["state"] for c, r in end["results"].items()} == {"A1": "right", "A2": "wrong", "B1": "right", "B2": "wrong", "C1": "unknown"}
+    assert end["results"]["A1"]["on"] == "2027-01-25" and end["results"]["B1"]["times"] == 2.0
+    s = outcomes.scoreboard([early, end])
+    assert s["hits"] == {"right": 1, "of": 2} and s["underground_global"] == {"right": 0, "of": 0} and s["baseline"] == {"right": 1, "of": 2}
