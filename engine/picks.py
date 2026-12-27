@@ -83,7 +83,7 @@ def strip(code, artist, song, release, rec, details, reason, curators, row=(), a
             "line": [round(float(v), 1) for v in row], "artist_id": artist_id}
 
 
-def build(days, artist_rows, curators, now, details=sources.song_details):
+def build(days, artist_rows, curators, now, details):
     seen = len(days[-score.GOOD_DAYS:])
     out = {"schema": 1, "made": now.isoformat(timespec="seconds"), "days_saved": seen, "days_needed": score.GOOD_DAYS, "ready": seen >= score.GOOD_DAYS}
     here = now.astimezone(WIB)

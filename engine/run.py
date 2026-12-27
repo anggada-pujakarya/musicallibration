@@ -37,9 +37,9 @@ def save(p, obj):
     os.replace(p + ".tmp" + (".gz" if p.endswith(".gz") else ""), p)
 
 
-def matrix(days):
-    """Listeners per artist per day. A day an artist is missing from is 0 only for Indonesian artists, who are always kept;
-    other artists may simply have been under the save limit, so they need to be present on most days."""
+def matrix(days, added=None):
+    """Listeners per artist per day. A day an artist is missing from is 0 only for Indonesian artists, who are always kept once we
+    know them. Anyone else may simply have been under the save limit that day. `added` is {artist_id: day we first knew them}."""
     ids, info = {}, []
     for d in days:
         for a in d["artists"]:
@@ -57,16 +57,16 @@ def matrix(days):
             info[i]["name"] = info[i]["name"] or a["name"]
             here.add(i)
         for i, x in enumerate(info):
-            if i not in here and not x["indo"]:
+            if i not in here and not (x["indo"] and (added or {}).get(x["id"], "") <= d["totals"].get("listed", "9999")):
                 m[i, j] = floor / 2  # somewhere between 0 and the limit; the middle avoids inventing a jump from zero
     return info, m, np.array([d["totals"]["listeners"] for d in days], float)
 
 
-def rank(days, reach=None, curators=None):
+def rank(days, reach=None, curators=None, added=None):
     if len(days) < score.MIN_DAYS:
         return []
     days = days[-score.GOOD_DAYS:]
-    info, m, site = matrix(days)
+    info, m, site = matrix(days, added)
     keep = np.flatnonzero(m[:, -7:].sum(1) >= min(MIN_WEEK.values()))
     info, m = [info[i] for i in keep], m[keep]
     slope, sd, spike = score.trend(m, site)
@@ -137,17 +137,26 @@ def main():
     notes, now = [], dt.datetime.now(dt.timezone.utc)
     path = lambda *p: os.path.join(o.out, *p)
 
-    art = {"updated": None, "complete": False, "next": 0, "artists": {}, **load(path("artists_id.json"), {})}
-    stale = art["updated"] and (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE
-    if not art["complete"] or art["next"] or stale:
-        found, nxt = sources.indonesian_artists(art["artists"], art["next"] if art["next"] > 1 else 0)
-        art = {"updated": now.date().isoformat(), "complete": art["complete"] or not nxt, "next": nxt, "artists": found}
-        if found:
-            save(path("artists_id.json"), art)
-    notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete, continues next run)")
-                 + f", {spent():.0f} min")
+    def refresh(old):
+        """Reads the weekly artist file. When that fails, the list we have stays in use."""
+        tmp = tempfile.mkdtemp()
+        try:
+            day = now.date().isoformat()
+            new = {"updated": day, "complete": True, "artists": sources.indonesian_artists(old["artists"], day, tmp)}
+            save(path("artists_id.json"), new)
+            return new
+        except Exception as e:
+            notes.append(f"Indonesian artist list failed: {type(e).__name__}: {e}")
+            return old
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    art = {"updated": None, "complete": False, "artists": {}, **load(path("artists_id.json"), {})}
+    if not art["complete"]:
+        art = refresh(art)
+    notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete)") + f", {spent():.0f} min")
     if not art["artists"]:
-        raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.")
+        raise SystemExit("No Indonesian artist list, so nothing can be split by country. Try again later.\n" + "\n".join(notes))
 
     match = {i: x["name"] if sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
     def done(day):
@@ -157,18 +166,20 @@ def main():
     todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not done(d[0])]
     for day, (g, size) in reversed(todo):       # newest first, so today's list never waits for old days
         if spent() > o.minutes:
-            notes.append(f"Out of time before {day}, the next run carries on")
             break
         tmp, start = tempfile.mkdtemp(), spent()
         try:
             print(f"{day}: {size / 1e6:.0f} MB")
             a, s, c, t = lb_dump.aggregate(lb_dump.download(g, tmp), day, match)
-            save(path("days", day + ".json.gz"), {"totals": {**t, "full_list": art["complete"]}, "artists": a, "songs": s, "chart": c})
+            save(path("days", day + ".json.gz"), {"totals": {**t, "full_list": art["complete"], "listed": art["updated"]}, "artists": a, "songs": s, "chart": c})
             notes.append(f"{day}: {size / 1e6:.0f} MB counted in {spent() - start:.1f} min")
         except Exception as e:  # one bad day must not lose the others
             notes.append(f"{day} failed: {type(e).__name__}: {e}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+    left = [d for d, _ in todo if not done(d)]
+    if left:
+        notes.append(f"{len(left)} days still to count, the next run carries on")
     names = sorted(os.listdir(path("days"))) if os.path.isdir(path("days")) else []
     for old in names[:-KEEP_DAYS]:
         os.remove(path("days", old))
@@ -197,7 +208,7 @@ def main():
         except Exception as e:
             notes.append(f"{f['name']} failed: {type(e).__name__}: {e}")
 
-    rows = rank(days, None, picks)
+    rows = rank(days, None, picks, {i: x.get("added") or "" for i, x in art["artists"].items()})
     if rows:
         ask = [r["id"] for r in rows if r["indo"]] + [r["id"] for r in rows if not r["indo"]][:3000]
         try:
@@ -207,8 +218,13 @@ def main():
         except Exception as e:
             notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
     from . import genres, outcomes, picks as picker
-    today = picker.build(days, rows, picks, now)
+    songs = load(path("songs_info.json"), {})
+    today = picker.build(days, rows, picks, now, sources.Details(songs, now.date()))
+    save(path("songs_info.json"), songs)
     known_genres = load(path("genres.json"), {})
+    for i, x in art["artists"].items():
+        if "genre" in x:
+            known_genres[i] = [x["genre"], art["updated"]]
     genres.fill(known_genres, [x["artist_id"] for k in picker.LISTS for x in today[k] if x.get("artist_id")], dt.date.fromisoformat(today["date"]))
     save(path("genres.json"), known_genres)
     picker.add_genres(today, known_genres)
@@ -236,6 +252,11 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(md)
+
+    # Last, so a slow download never delays today's list.
+    if art["complete"] and (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE and spent() < o.minutes:
+        refresh(art)
+    print("DAYS LEFT", len(left))
 
 
 if __name__ == "__main__":

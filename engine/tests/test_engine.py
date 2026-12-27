@@ -1,5 +1,6 @@
 import datetime as dt
 import io
+import os
 import tarfile
 
 import numpy as np
@@ -89,7 +90,12 @@ def test_download_reads_a_real_shaped_tar(tmp_path, monkeypatch):
         def __init__(s, b, text=""): s.raw, s.text = io.BytesIO(b), text
         def __enter__(s): return s
         def __exit__(s, *a): pass
-    monkeypatch.setattr(lb_dump.net, "get", lambda u, **k: R(b"", digest[0] + "  f") if u.endswith("sha256") else R(buf.getvalue()))
+    def fetch(u, path):
+        with open(path, "wb") as f:
+            f.write(buf.getvalue())
+        return hashlib.sha256(buf.getvalue()).hexdigest()
+    monkeypatch.setattr(lb_dump.net, "fetch", fetch)
+    monkeypatch.setattr(lb_dump.net, "get", lambda u, **k: R(b"", digest[0] + "  f"))
     got = lb_dump.download(("2875", "20261227", "000003"), str(tmp_path))
     assert len(got) == 1 and lb_dump.aggregate(got, DAY, {ID1: None})[3]["listens"] == 19
     digest[0] = "0" * 64
@@ -171,7 +177,14 @@ def test_report_and_lanes():
 
 
 def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, capsys):
-    calls, left = [], [200]                       # the artist list is only complete on the second run
+    calls, busy = [], [True]                      # the artist file cannot be read on the first run
+    os.makedirs(tmp_path / "data")
+    (tmp_path / "data/artists_id.json").write_text(run.json.dumps({"updated": "2026-12-27", "complete": False, "artists": {ID1: {"name": "Bernadya"}}}))
+
+    def listing(old, today, folder):
+        if busy and busy.pop():
+            raise RuntimeError("busy")
+        return {**old, ID1: {"name": "Bernadya", "genre": "pop", "added": today}, ID2: {"name": "Hindia", "genre": None, "added": today}}
 
     def download(g, folder):
         calls.append(g)
@@ -182,7 +195,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
         return [p]
     monkeypatch.setattr(lb_dump, "available_days", lambda: {DAY: ("ok", 9e8), "2026-12-25": ("bad", 9e8)})
     monkeypatch.setattr(lb_dump, "download", download)
-    monkeypatch.setattr(sources, "indonesian_artists", lambda old, off: ({ID1: {"name": "Bernadya"}, ID2: {"name": "Hindia"}}, left.pop(0) if left else 0))
+    monkeypatch.setattr(sources, "indonesian_artists", listing)
     monkeypatch.setattr(sources, "kexp_picks", lambda since: {G1: 2})
     monkeypatch.setattr(sources.net, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "sum.md"))
@@ -190,6 +203,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     run.main()
     out = capsys.readouterr().out
     assert "| 1 | Bernadya | A | 2 | 10 |" in out and "2026-12-25 failed" in out and "Pop Hari Ini failed" in out
+    assert "Indonesian artist list failed: RuntimeError: busy" in out and "DAYS LEFT 1" in out
     run.main()
     assert calls.count("ok") == 2                                 # counted again, now with the full artist list
     run.main()
@@ -221,7 +235,6 @@ def test_album_links_are_not_used_for_a_song(monkeypatch):
     assert sources.song_details("r", "x") == {"links": {}, "first": "2026-11-27"}
     kind[0] = "Single"
     assert sources.song_details("r", "x")["links"]["spotify"]["exact"]
-    assert sources.song_details("name:abc", "x")["first"] is None
 
 
 def many_days(n):
@@ -253,23 +266,73 @@ def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
     assert t["underground_id"][0]["code"] == "B1" and t["underground_id"][0]["song"] == "Naik"
     assert all(x["links"]["spotify"]["url"] and x["links"]["ytmusic"]["url"] for k in ("hits", "underground_id", "underground_global", "chart") for x in t[k])
     assert not picks.build(days[:12], rows, {}, now, details=lambda *a: {"links": {}, "first": None})["ready"]
-    assert picks.build(days[:5], [], {}, now)["hits"] == []
+    assert picks.build(days[:5], [], {}, now, details=lambda *a: {"links": {}, "first": None})["hits"] == []
     run.json.dumps(t)
 
 
-def test_artist_list_stops_on_time_and_resumes(monkeypatch):
-    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
-    asked = []
+def test_artist_list_from_the_public_file(tmp_path, monkeypatch):
+    rows = [{"id": "a", "name": "Hindia", "country": "ID", "area": {"iso-3166-1-codes": ["ID"]}, "genres": [{"name": "indie pop", "count": 2}], "life-span": {"begin": "2018"}},
+            {"id": "b", "name": "Kota", "country": None, "area": {"iso-3166-2-codes": ["ID-JK"]}},
+            {"id": "c", "name": "ID", "country": "US", "area": {"iso-3166-1-codes": ["US"]}, "disambiguation": "ID"}]
+    body = "\n".join(run.json.dumps(r) for r in rows).encode()
+
+    def fetch(u, path):
+        assert u.endswith("json-dumps/20261226-001001/artist.tar.xz")
+        with tarfile.open(path, "w:xz") as tar:
+            for n, b in (("TIMESTAMP", b"x"), ("mbdump/artist", body)):
+                i = tarfile.TarInfo(n)
+                i.size = len(b)
+                tar.addfile(i, io.BytesIO(b))
+    monkeypatch.setattr(sources.net, "fetch", fetch)
+    monkeypatch.setattr(sources.net, "get", lambda u, **k: type("R", (), {"text": "20261226-001001\n"}))
+    monkeypatch.setattr(sources, "MIN_ARTISTS", 2)
+    got = sources.indonesian_artists({"a": {"name": "old", "added": "2026-12-01"}, "z": {"name": "Kept"}}, "2026-12-27", str(tmp_path))
+    assert set(got) == {"a", "b", "z"} and got["b"]["added"] == "2026-12-27"
+    assert got["a"] == {"name": "Hindia", "begin": "2018", "genre": "indie", "added": "2026-12-01"}
+    monkeypatch.setattr(sources, "MIN_ARTISTS", 3)
+    with pytest.raises(RuntimeError, match="not trusted"):
+        sources.indonesian_artists({}, "2026-12-27", str(tmp_path))
+
+
+def test_download_carries_on_after_a_cut(tmp_path, monkeypatch):
+    whole, asked = bytes(range(256)) * 40, []
 
     class R:
-        def __init__(s, o): s.o = o
-        def json(s): return {"count": 250, "artists": [{"id": f"a{s.o}", "name": f"N{s.o}"}]}
-    monkeypatch.setattr(sources.net, "get", lambda u, params, **k: asked.append(params["offset"]) or R(params["offset"]))
-    ticks = iter([0, 10, 10, 9999])
-    found, nxt = sources.indonesian_artists({}, 0, clock=lambda: next(ticks))
-    assert nxt == 200 and set(found) == {"a0", "a100"}
-    found, nxt = sources.indonesian_artists(found, nxt)
-    assert nxt == 0 and asked == [0, 100, 200] and len(found) == 3
+        def __init__(s, start, stop, code): s.b, s.status_code, s.headers = whole[start:stop], code, {"content-length": str(len(whole) - start)}
+        def __enter__(s): return s
+        def __exit__(s, *a): pass
+        def iter_content(s, n): yield s.b
+
+    def get(url, headers, **k):
+        asked.append(headers.get("Range"))
+        return R(4000, None, 206) if headers else R(0, 4000, 200)
+    monkeypatch.setattr(sources.net.S, "get", get)
+    monkeypatch.setattr(sources.net.time, "sleep", lambda s: None)
+    import hashlib
+    p = str(tmp_path / "f")
+    assert sources.net.fetch("https://e/f", p) == hashlib.sha256(whole).hexdigest() and asked == [None, "bytes=4000-"]
+
+
+def test_song_details_are_remembered_and_busy_answers_are_not():
+    asked, busy = [], [True]
+
+    def ask(rec, release):
+        asked.append(rec)
+        if busy.pop() if busy else False:
+            raise RuntimeError("busy")
+        return {"links": {}, "first": "2026-12-01"}
+    cache, d0 = {}, dt.date(2026, 12, 27)
+    d = sources.Details(cache, d0, ask)
+    assert d("x")["first"] is None and "x" not in cache          # busy: nothing is stored, so tomorrow asks again
+    assert d("x")["first"] == "2026-12-01" and d("x")["first"] == "2026-12-01" and asked == ["x", "x"]
+    assert d("name:abc")["first"] is None and len(asked) == 2
+    assert sources.Details(cache, d0 + dt.timedelta(days=30), ask)("x")["asked"] == "2027-01-26"
+
+
+def test_a_newly_listed_artist_does_not_look_like_a_jump_from_zero():
+    day = lambda d, here: {"totals": {"day": d, "listeners": 10, "listed": d}, "artists": [dict(id=ID1, name="N", listeners=2, top_share=.5, indo=True)] if here else []}
+    days = [day("2026-12-20", False), day("2026-12-27", True), day("2026-12-28", False)]
+    assert list(run.matrix(days, {ID1: "2026-12-27"})[1][0]) == [1.0, 2.0, 0.0]
 
 
 def test_genre_families_and_cache(monkeypatch):

@@ -26,7 +26,7 @@ No music is hosted, downloaded or leaked here.
 
 1. **Every day at 08:23 WIB** a GitHub Action reads ListenBrainz's public daily file (CC0), counts how many *different people*
    heard each artist and song, and saves only those counts to the `data` branch. Listener numbers are never saved.
-2. **Indonesian or global?** MusicBrainz's list of artists from Indonesia decides, refreshed weekly. Listens that ListenBrainz could
+2. **Indonesian or global?** MusicBrainz's public artist file decides, read once a week. Listens that ListenBrainz could
    not match are recognised by exact artist name, but only when the name is distinctive.
 3. **Indonesia chart.** Songs are ranked by how many listeners of Indonesian music played them. Foreign songs can appear too, because
    they can be hits here. It replaces Last.fm, whose read API has needed a paid plan since 1 December 2026.

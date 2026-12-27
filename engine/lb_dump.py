@@ -4,9 +4,9 @@ A daily file holds one row per listen, with an anonymous listener number. That n
 different people inside this process. It is never saved, printed or published.
 """
 import datetime as dt
-import hashlib
 import os
 import re
+import shutil
 import tarfile
 
 import duckdb
@@ -59,39 +59,25 @@ def available_days():
     return pick_daily(dumps, size_of)
 
 
-class _Hashing:
-    def __init__(self, raw):
-        self.raw, self.h, self.n = raw, hashlib.sha256(), 0
-
-    def read(self, size=-1):
-        b = self.raw.read(size)
-        self.h.update(b)
-        self.n += len(b)
-        return b
-
-
 def download(g, folder):
-    """Unpacks only the parquet files while downloading, then checks the published checksum."""
-    url = spark_url(g)
-    paths = []
-    with net.get(url, stream=True, timeout=(60, 300)) as r:
-        src = _Hashing(r.raw)
-        with tarfile.open(fileobj=src, mode="r|") as tar:
-            for m in tar:
-                if m.isfile() and m.name.endswith(".parquet"):
-                    p = os.path.join(folder, f"{len(paths)}.parquet")
-                    with tar.extractfile(m) as f, open(p, "wb") as o:
-                        while chunk := f.read(1 << 20):
-                            o.write(chunk)
-                    paths.append(p)
-        while src.read(1 << 20):
-            pass
+    """Downloads one day, checks the published checksum and unpacks only the parquet files."""
+    url, tar_path = spark_url(g), os.path.join(folder, "day.tar")
+    got = net.fetch(url, tar_path)
     try:
         want = net.get(url + ".sha256", tries=2).text.split()[0].lower()
     except RuntimeError:
         want = None
-    if want and want != src.h.hexdigest():
+    if want and want != got:
         raise RuntimeError(f"checksum mismatch for {url}")
+    paths = []
+    with tarfile.open(tar_path) as tar:
+        for m in tar:
+            if m.isfile() and m.name.endswith(".parquet"):
+                p = os.path.join(folder, f"{len(paths)}.parquet")
+                with tar.extractfile(m) as f, open(p, "wb") as o:
+                    shutil.copyfileobj(f, o, 1 << 20)
+                paths.append(p)
+    os.remove(tar_path)
     return paths
 
 
@@ -149,6 +135,9 @@ def aggregate(paths, day, indo, db=None):
         SELECT u FROM l LEFT JOIN ir ON ir.rec = l.rec GROUP BY u
         HAVING count(ir.indo) >= {FAN_MIN_PLAYS} AND count(ir.indo) >= {FAN_MIN_SHARE} * count(*)""")
     fans = con.execute("SELECT count(*) FROM fans").fetchone()[0]
+    # How big the group would be under looser rules. Only the sizes, to help choose the limits.
+    sizes = con.execute("""SELECT count(*) FILTER (WHERE k >= 1), count(*) FILTER (WHERE k >= 2 AND k >= 0.1 * c), count(*) FILTER (WHERE k >= 3 AND k >= 0.1 * c)
+        FROM (SELECT count(ir.indo) AS k, count(*) AS c FROM l LEFT JOIN ir ON ir.rec = l.rec GROUP BY u)""").fetchone()
     chart = con.execute(f"""
         SELECT l.rec, mode(recording_name) AS title, mode(artist_name) AS artist, mode(rel) AS release, any_value(ids) AS artist_ids,
                count(DISTINCT u) AS listeners, count(*) AS listens, any_value(ir.indo) IS NOT NULL AS indo
@@ -157,4 +146,5 @@ def aggregate(paths, day, indo, db=None):
     cols = [c[0] for c in chart.description]
     chart = [dict(zip(cols, r)) for r in chart.fetchall()]
     return artists, songs, chart, {"day": day, "listens": n, "listeners": people, "matched": round(matched / n, 4) if n else None,
-                                   "by_name": named, "fans": fans}
+                                   "by_name": named, "fans": fans,
+                                   "group_sizes": dict(zip(("any", "2_and_10pct", "3_and_10pct"), sizes))}

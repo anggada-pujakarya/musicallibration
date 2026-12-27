@@ -1,15 +1,19 @@
 """The smaller sources. Every one is a public API or an RSS feed; no page scraping."""
 import datetime as dt
+import json
+import os
 import re
+import tarfile
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
-from . import net
+from . import genres, net
 
-MB = "https://musicbrainz.org/ws/2/artist"
+DUMPS = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/"
+MIN_ARTISTS = 1000      # MusicBrainz lists thousands; far fewer means the file changed shape
 LB = "https://api.listenbrainz.org/1/"
 KEXP = "https://api.kexp.org/v2/plays/?format=json&limit=200&ordering=-airdate"
 # Headline and link only. "scope" says which underground lane a feed can support.
@@ -23,31 +27,38 @@ FEEDS = [
 ]
 
 
-def indonesian_artists(old=None, offset=0, minutes=60, clock=time.monotonic):
-    """Every artist MusicBrainz lists under Indonesia. Returns (artists, next_offset); next_offset is 0 when the list is complete.
+def from_indonesia(a):
+    area = a.get("area") or {}
+    return a.get("country") == "ID" or "ID" in (area.get("iso-3166-1-codes") or []) or any(
+        c.startswith("ID-") for c in area.get("iso-3166-2-codes") or [])
 
-    MusicBrainz often answers "busy", so this stops after `minutes` and the next run carries on from the same place.
-    Artists already known are never removed."""
-    found, total, end, failed = dict(old or {}), offset + 1, clock() + minutes * 60, 0
-    while offset < total:
-        if clock() > end:
-            print(f"MusicBrainz: out of time at {offset} of {total}")
-            return found, offset
-        try:
-            b = net.get(MB, tries=8, wait=2, params={"query": "country:ID", "limit": 100, "offset": offset, "fmt": "json"}).json()
-        except RuntimeError as e:
-            failed += 1
-            print("MusicBrainz is busy:", e)
-            if failed >= 5:             # five long waits in a row on the same page: come back tomorrow
-                return found, offset or 1
-            continue
-        failed = 0
-        total = b["count"]
-        for a in b["artists"]:
-            found[a["id"]] = {"name": a["name"], "begin": (a.get("life-span") or {}).get("begin")}
-        offset += 100
-        time.sleep(1.2)  # their limit is one request a second
-    return found, 0
+
+def indonesian_artists(old, today, folder):
+    """Every artist MusicBrainz places in Indonesia, read from its own public artist file (CC0; genres CC BY-NC-SA).
+
+    Asking the API page by page fails from GitHub, where MusicBrainz mostly answers "busy". The file is about 1.8 GB and takes
+    some 35 minutes, so it is read once a week. Artists already known are never removed. `added` is the day we first knew them."""
+    last = net.get(DUMPS + "LATEST").text.strip()
+    path = os.path.join(folder, "artist.tar.xz")
+    net.fetch(f"{DUMPS}{last}/artist.tar.xz", path)
+    found, n = dict(old or {}), 0
+    with tarfile.open(path, "r|xz") as tar:
+        for m in tar:
+            if m.name != "mbdump/artist":
+                continue
+            for line in tar.extractfile(m):
+                if b'"ID"' not in line and b'"ID-' not in line:        # quick look before reading the whole entry
+                    continue
+                a = json.loads(line)
+                if from_indonesia(a):
+                    n += 1
+                    names = [g["name"] for g in sorted(a.get("genres") or [], key=lambda g: -g.get("count", 0))]
+                    found[a["id"]] = {"name": a["name"], "begin": (a.get("life-span") or {}).get("begin"), "genre": genres.family(names),
+                                      "added": (found.get(a["id"]) or {}).get("added") or today}
+    os.remove(path)
+    if n < MIN_ARTISTS:
+        raise RuntimeError(f"only {n} Indonesian artists in the MusicBrainz file, so it is not trusted")
+    return found
 
 
 def reach(ids):
@@ -157,22 +168,38 @@ def exact_links(entity):
 
 
 def song_details(rec, release=None):
-    """{'links': exact links, 'first': first release date} from MusicBrainz. Empty when it has nothing or does not answer.
+    """{'links': exact links, 'first': first release date} from MusicBrainz. Raises RuntimeError when it does not answer.
 
     A release link is only used when the release is a single, because an album link would not open the song."""
-    out = {"links": {}, "first": None}
-    if not rec or rec.startswith("name:"):
-        return out
-    try:
-        r = net.get(f"https://musicbrainz.org/ws/2/recording/{rec}", tries=5, wait=3, params={"inc": "url-rels", "fmt": "json"}).json()
-        out["first"], out["links"] = r.get("first-release-date") or None, exact_links(r)
+    r = net.get(f"https://musicbrainz.org/ws/2/recording/{rec}", tries=4, wait=2, params={"inc": "url-rels", "fmt": "json"}).json()
+    out = {"links": exact_links(r), "first": r.get("first-release-date") or None}
+    time.sleep(1.2)
+    if release and len(out["links"]) < 2:
+        r = net.get(f"https://musicbrainz.org/ws/2/release/{release}", tries=4, wait=2, params={"inc": "url-rels+release-groups", "fmt": "json"}).json()
+        if (r.get("release-group") or {}).get("primary-type") == "Single":
+            out["links"] = {**exact_links(r), **out["links"]}
         time.sleep(1.2)
-        if release and len(out["links"]) < 2:
-            r = net.get(f"https://musicbrainz.org/ws/2/release/{release}", tries=5, wait=3,
-                        params={"inc": "url-rels+release-groups", "fmt": "json"}).json()
-            if (r.get("release-group") or {}).get("primary-type") == "Single":
-                out["links"] = {**exact_links(r), **out["links"]}
-            time.sleep(1.2)
-    except RuntimeError as e:
-        print("MusicBrainz:", e)
     return out
+
+
+class Details:
+    """Song details with a memory. MusicBrainz is often busy, so what it did answer is kept and the rest is asked again tomorrow."""
+
+    def __init__(self, cache, today, ask=song_details, minutes=8, clock=time.monotonic):
+        self.cache, self.today, self.ask, self.clock, self.end, self.misses = cache, today, ask, clock, clock() + minutes * 60, 0
+
+    def __call__(self, rec, release=None):
+        blank = {"links": {}, "first": None}
+        if not rec or rec.startswith("name:"):
+            return blank
+        old = self.cache.get(rec)
+        if old and (self.today - dt.date.fromisoformat(old["asked"])).days < 21:
+            return old
+        if self.misses < 6 and self.clock() < self.end:
+            try:
+                self.cache[rec] = {**self.ask(rec, release), "asked": self.today.isoformat()}
+                self.misses = 0
+            except RuntimeError as e:
+                self.misses += 1
+                print("MusicBrainz:", e)
+        return self.cache.get(rec) or blank

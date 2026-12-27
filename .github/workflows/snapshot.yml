@@ -22,7 +22,7 @@ concurrency:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v5
 
@@ -45,8 +45,9 @@ jobs:
           fi
 
       # Newest day first, saved straight away, so the app has its list even when filling in older days takes long.
+      # The public server sends about 0.9 MB/s: one day is 8 to 27 minutes, the weekly artist file about 35.
       - name: Newest day
-        timeout-minutes: 80
+        timeout-minutes: 110
         run: python -u -m engine.run --out data --days 1
 
       - name: Save the newest day
@@ -55,11 +56,19 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
 
+      # Saves about once an hour, so a stopped run keeps what it has done.
       - name: Older days
         env:
           DAYS: ${{ inputs.days || '14' }}
-        timeout-minutes: 85
-        run: python -u -m engine.run --out data --days "$DAYS" --minutes 60
+          TOKEN: ${{ github.token }}
+        timeout-minutes: 235
+        run: |
+          set -o pipefail
+          for round in 1 2 3 4 5; do
+            python -u -m engine.run --out data --days "$DAYS" --minutes 40 | tee /tmp/round.txt
+            bash .github/save-data.sh
+            if grep -q '^DAYS LEFT 0$' /tmp/round.txt; then break; fi
+          done
 
       - name: Save all days
         if: always() && hashFiles('data/artists_id.json') != ''
