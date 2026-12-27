@@ -1,0 +1,69 @@
+name: Probe sources
+
+# Hand tool: how fast the public dumps download from here, and what MusicBrainz answers. Saves nothing.
+on:
+  push:
+    paths: ['.github/workflows/probe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          python3 - <<'P'
+          import re, time, urllib.request, urllib.parse
+          UA = {"User-Agent": "MusicPredictioner/0.1 (+https://github.com/anggada-pujakarya/musicallibration)"}
+          def say(t): print("::notice::" + t.replace("\n", " "))
+          def get(u, n=None, t=40):
+              r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=t)
+              return r.read(n) if n else r.read()
+          def speed(u, mb=40):
+              s = time.time(); n = 0
+              r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=40)
+              size = int(r.headers.get("content-length", 0))
+              while n < mb << 20 and time.time() - s < 45:
+                  b = r.read(1 << 18)
+                  if not b: break
+                  n += len(b)
+              return f"{n / 1e6 / (time.time() - s):.2f} MB/s, file {size / 1e6:.0f} MB, via {r.geturl()[:70]}"
+          def links(u):
+              return re.findall(r'href="([^"?]+)"', get(u).decode("utf-8", "replace"))
+          M = "https://data.metabrainz.org/pub/musicbrainz/"
+          def attempt(name, f):
+              try: say(f"{name}: {f()}")
+              except Exception as e: say(f"{name}: {type(e).__name__} {e}")
+          for root in (M, "https://mirrors.dotsrc.org/MusicBrainz/", "https://ftp.osuosl.org/pub/musicbrainz/"):
+              attempt("list " + root, lambda: links(root)[-12:])
+              attempt("lb " + root, lambda: links(root + "listenbrainz/incremental/")[-4:])
+          def lb():
+              x = [l for l in links(M + "listenbrainz/incremental/") if "incremental" in l][-6:]
+              out = []
+              for l in x:
+                  n = l.strip("/").split("/")[-1]; sp = n.replace("listenbrainz-dump", "listenbrainz-spark-dump")
+                  u = f"{M}listenbrainz/incremental/{n}/{sp}.tar"
+                  r = urllib.request.urlopen(urllib.request.Request(u, headers=UA, method="HEAD"), timeout=40)
+                  out.append((int(r.headers["content-length"]), u))
+              return speed(max(out)[1])
+          attempt("speed lb", lb)
+          def js():
+              b = M + "data/json-dumps/"
+              ls = links(b); last = get(b + "LATEST").decode().strip()
+              return f"{ls[-5:]} latest {last} " + speed(f"{b}{last}/artist.tar.xz")
+          attempt("speed json artist", js)
+          for off in (0, 500, 3000, 500, 500):
+              def mb():
+                  s = time.time()
+                  b = get("https://musicbrainz.org/ws/2/artist?" + urllib.parse.urlencode({"query": "country:ID", "limit": 100, "offset": off, "fmt": "json"}))
+                  return f"ok {len(b)} bytes in {time.time() - s:.1f}s"
+              attempt(f"mb {off}", mb); time.sleep(3)
+          def wd():
+              q = 'SELECT ?m ?n WHERE { ?a wdt:P434 ?m . { ?a wdt:P27 wd:Q252 } UNION { ?a wdt:P495 wd:Q252 } }'
+              b = get("https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q, "format": "json"}), t=70)
+              return f"{b.count(b'literal')} rows"
+          attempt("wikidata", wd)
+          P
