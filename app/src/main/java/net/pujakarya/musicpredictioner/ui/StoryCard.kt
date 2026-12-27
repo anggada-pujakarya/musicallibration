@@ -77,8 +77,8 @@ object StoryCard {
         val typed = font(c, R.font.courier_prime_bold)
         val bold = font(c, R.font.barlow_bold)
         val mid = Layout.Alignment.ALIGN_CENTER
-        g.block("Music Predictioner", marquee, 74f, Color.parseColor("#FFC65C"), 180f, 420f, W - 360, mid, 2)
-        g.block(date, bold, 38f, Color.parseColor("#F3DFBA"), 180f, 512f, W - 360, mid)
+        g.block("Music Predictioner", marquee, 74f, Color.parseColor("#FFC65C"), 200f, 440f, W - 400, mid, 1)
+        g.block(date, bold, 38f, Color.parseColor("#F3DFBA"), 180f, 520f, W - 360, mid)
 
         // The record behind the strip.
         fill.color = Color.parseColor("#0C0605")
@@ -100,7 +100,22 @@ object StoryCard {
         g.drawRect(left, y, left + width, y + 6, fill)
         y = g.block(if (p.song != null) p.artist else genreName(p.genre, lang), bold, 48f, laneColor, left + 40, y + 24, width - 80, lines = 2) + 22
         g.drawRect(left, y, left + width, y + 6, fill)
-        g.block(p.why?.text(lang) ?: "", bold, 36f, Color.parseColor("#5A3A2C"), left + 40, y + 26, width - 80, lines = 3)
+        y = g.block(p.why?.text(lang) ?: "", bold, 36f, Color.parseColor("#5A3A2C"), left + 40, y + 24, width - 80, lines = 3) + 26
+
+        // The climb, drawn in the space that is left on the strip.
+        val low = 1500f - 34f
+        if (p.line.size > 1 && low - y > 70f) {
+            val n = p.line.size
+            val smooth = p.line.indices.map { k -> p.line.subList(maxOf(0, k - 1), minOf(n, k + 2)).average().toFloat() }
+            val most = maxOf(smooth.max(), 1f)
+            fun px(k: Int) = left + 48 + (width - 96) * k / (n - 1f)
+            fun py(v: Float) = low - (low - y) * v / most
+            val path = Path().apply { smooth.forEachIndexed { k, v -> if (k == 0) moveTo(px(k), py(v)) else lineTo(px(k), py(v)) } }
+            line.color = laneColor
+            line.strokeWidth = 9f
+            g.drawPath(path, line)
+            g.drawCircle(px(n - 1), py(smooth.last()), 15f, fill)
+        }
 
         val note = when {
             !ready -> if (en) "Warm-up list, not a prediction yet" else "Daftar pemanasan, belum prediksi"

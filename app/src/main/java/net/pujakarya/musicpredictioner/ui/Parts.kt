@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,8 +89,12 @@ fun Arch(modifier: Modifier = Modifier, big: Boolean, content: @Composable Colum
 
 @Composable
 fun Marquee(sub: String, big: Boolean, end: @Composable () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 44.dp, top = if (big) 16.dp else 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Music Predictioner", color = Juke.Glow, fontFamily = FontMarquee, fontSize = if (big) 28.sp else 23.sp, lineHeight = if (big) 32.sp else 27.sp, textAlign = TextAlign.Center)
+    Column(Modifier.fillMaxWidth().padding(start = 40.dp, end = 40.dp, top = if (big) 16.dp else 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // The name always stays on one line: its size follows the width of the arch, not the phone's font size.
+            val name = with(LocalDensity.current) { minOf(maxWidth / 11f, if (big) 30.dp else 23.dp).toSp() }
+            Text("Music Predictioner", color = Juke.Glow, fontFamily = FontMarquee, fontSize = name, lineHeight = name * 1.2f, maxLines = 1, softWrap = false)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Body(sub, Modifier.weight(1f, fill = false), Juke.Soft, 13.sp, align = TextAlign.Center)
             end()
@@ -133,18 +139,28 @@ fun KeyText(text: String, color: Color = Juke.Walnut, size: TextUnit = 15.sp) =
 
 @Composable
 fun LaneKeys(lane: Lane, onLane: (Lane) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Lane.entries.forEach { l ->
-            val on = l == lane
-            val name = when (l) {
-                Lane.A -> tr("Calon hit", "Next hits")
-                Lane.B -> "Underground Indonesia"
-                Lane.C -> "Underground global"
-            }
-            Key({ onLane(l) }, Modifier.weight(1f), color = if (on) Juke.lane(l) else Juke.Cream, pressed = on, height = 56.dp) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 375.dp       // the letter goes on top, so "Underground" never breaks in the middle
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Lane.entries.forEach { l ->
+                val on = l == lane
                 val ink = if (on) Juke.Cream else Juke.Walnut
-                Text(l.name, color = ink, fontFamily = FontMarquee, fontSize = 27.sp, lineHeight = 30.sp)
-                Text(name, Modifier.padding(start = 7.dp), color = ink, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp)
+                val name = when (l) {
+                    Lane.A -> tr("Calon hit", "Next hits")
+                    Lane.B -> "Underground Indonesia"
+                    Lane.C -> "Underground global"
+                }
+                Key({ onLane(l) }, Modifier.weight(1f), color = if (on) Juke.lane(l) else Juke.Cream, pressed = on, height = if (narrow) 72.dp else 56.dp) {
+                    if (narrow) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(l.name, color = ink, fontFamily = FontMarquee, fontSize = 21.sp, lineHeight = 24.sp)
+                            Text(name, color = ink, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp, textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        Text(l.name, color = ink, fontFamily = FontMarquee, fontSize = 27.sp, lineHeight = 30.sp)
+                        Text(name, Modifier.padding(start = 7.dp), color = ink, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp)
+                    }
+                }
             }
         }
     }

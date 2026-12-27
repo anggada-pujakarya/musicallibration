@@ -23,7 +23,7 @@ FEEDS = [
 ]
 
 
-def indonesian_artists(old=None, offset=0, minutes=15, clock=time.monotonic):
+def indonesian_artists(old=None, offset=0, minutes=60, clock=time.monotonic):
     """Every artist MusicBrainz lists under Indonesia. Returns (artists, next_offset); next_offset is 0 when the list is complete.
 
     MusicBrainz often answers "busy", so this stops after `minutes` and the next run carries on from the same place.
