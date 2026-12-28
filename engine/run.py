@@ -20,8 +20,8 @@ ARTISTS_MAX_AGE = 7
 WIB = dt.timezone(dt.timedelta(hours=7))
 LATEST = "01:35"      # UTC. From 08:35 WIB on, a list is made even when yesterday's file is missing
 # How many lifetime ListenBrainz listeners still counts as "underground". Below the low end there is too little to measure.
-REACH = {"ID": (5, 300), "GLOBAL": (50, 3000)}
-MIN_WEEK = {"ID": 3, "GLOBAL": 12}  # listener-days needed in the recent window
+REACH = {"ID": (5, 300), "GLOBAL": (50, 1500)}
+MIN_WEEK = {"ID": 6, "GLOBAL": 12}  # listener-days needed in the recent window
 
 
 def load(p, default=None):
@@ -158,6 +158,9 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
 
     art = {"updated": None, "complete": False, "artists": {}, **load(path("artists_id.json"), {})}
+    for i in clean.NOT_INDONESIAN:
+        if art["artists"].get(i, {}).get("by") == "listeners":
+            del art["artists"][i]
     if not art["complete"]:
         art = refresh(art)
     notes.append(f"Indonesian artists known: {len(art['artists']):,}" + ("" if art["complete"] else " (list incomplete)") + f", {spent():.0f} min")
@@ -209,8 +212,12 @@ def main():
     if gaps:
         notes.append(f"Days without a public file: {', '.join(d.isoformat() for d in gaps)}")
 
-    same = clean.one_row_per_song(days, load(path("song_ids.json"), {}))
-    save(path("song_ids.json"), same)
+    kept = load(path("same_song.json"), {})
+    same = clean.one_row_per_song(days, dict(kept))
+    ours = {x["rec"] for d in days for x in d["chart"]} | {x["rec"] for d in days for x in d["songs"] if x["indo"]}
+    save(path("same_song.json"), {k: r for k, r in same.items() if k in kept or r in ours})
+    if os.path.exists(path("song_ids.json")):       # the first version of this file, with every song in the world in it
+        os.remove(path("song_ids.json"))
     likely = clean.maybe_indonesian(days, art["artists"])
     try:
         found = sources.song_facts([rec for _, rec in likely.values()])

@@ -20,7 +20,7 @@
 - **Hit lane = chance of entering the top 50,** not fastest growth. On our first 13 real days, pure growth found 0 or 1 of 10 entrants and "closest
   below the top 50" found 2 to 4. That simple rule is the baseline; keep it as strong as possible.
 - **Clean before ranking** (`clean.py`): one row per song, no Christmas songs, no nameless artists, no falling or old songs in the hit lane. A song's
-  id in `song_ids.json` never changes, or locked picks could not be judged.
+  id in `same_song.json` never changes, or locked picks could not be judged.
 - **When the counting changes, raise `RULES` in `lb_dump.py`,** so days that are still online are counted again.
 - **Outcomes.** Hit lane: enters the top 50 of our Indonesia chart (7-day) within 28 days. Underground lane: averages at least 1.5x the listeners
   over the next 28 days. Always show precision@10 next to a simple baseline.

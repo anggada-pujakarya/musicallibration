@@ -131,7 +131,10 @@ def build(days, artist_rows, curators, now, details, facts=lambda recs: {}):
         return d if d["first"] or not known.get(rec, {}).get("year") else {**d, "first": str(known[rec]["year"])}
     picked = lambda c: ([f"Picked by {', '.join(sorted(set(c)))}"], [f"Dipilih {', '.join(sorted(set(c)))}"]) if c else ([], [])
     out["hits"], best = [], by_artist(sorted(short, key=lambda r: -r["score"]))
-    lanes = {k: [(r, best_song(days, r["id"])) for r in run.lane(artist_rows, w)] for k, _, w in LANES}
+    lanes = {}
+    for k, _, w in LANES:       # a strip without a song gives nobody anything to play
+        both = ((r, best_song(days, r["id"])) for r in run.lane(artist_rows, w, 200))
+        lanes[k] = [(r, s) for r, s in both if s][:10]
     chart = run.indonesia_chart(days, CHART_TOP)
     ask([r["rec"] for r in best] + [s["rec"] for k in lanes for _, s in lanes[k] if s] + [x["rec"] for x in chart])
     for i, r in enumerate(best):

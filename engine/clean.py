@@ -10,6 +10,8 @@ BARE_FEAT = re.compile(r"\s(?:feat|ft|featuring)\.? .*$")
 FESTIVE = re.compile(r"christmas|xmas|x-mas|santa|\bno[eë]l\b|navidad|\bnatale?\b|weihnacht|jingle|sleigh|snowman|reindeer|rudolph|mistletoe|"
                      r"silent night|holy night|malam kudus|winter wonderland|let it snow|frosty|feliz|deck the hall|holiday|ein ros|bethlehem|merry")
 FAN_SHARE, FAN_DAYS = 0.3, 8
+# Foreign acts with mostly Indonesian fans and no country on MusicBrainz. The report names every artist added by listeners, so check it.
+NOT_INDONESIAN = {"81aaa45a-6a1d-4056-86a7-bd10e907015f"}      # FUR, from Brighton
 
 
 def title_key(title):
@@ -90,7 +92,7 @@ def maybe_indonesian(days, listed):
         everyone = {x["rec"]: x["listeners"] for x in d["songs"]}
         for x in d["chart"]:
             ids = x.get("artist_ids") or []
-            if len(ids) == 1 and ids[0] not in listed:
+            if len(ids) == 1 and ids[0] not in listed and ids[0] not in NOT_INDONESIAN:
                 y = seen.setdefault(ids[0], [0, 0, x["artist"], x["rec"]])
                 y[0] += x["listeners"]
                 y[1] += max(everyone.get(x["rec"], 4), x["listeners"])      # songs under 5 listeners are not saved
