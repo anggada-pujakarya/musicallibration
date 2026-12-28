@@ -21,8 +21,9 @@ SONG_MIN_LISTENERS = 5     # songs by non-Indonesian artists need this many peop
 ARTIST_MIN_LISTENERS = 3   # same, for artists
 # A "listener of Indonesian music" played at least this many Indonesian tracks that day, and this share of their day.
 # It describes one day of listening. It is not a guess about who or where anyone is, and the group is never saved.
-FAN_MIN_PLAYS, FAN_MIN_SHARE = 3, 0.2
-CHART_SIZE = 300
+FAN_MIN_PLAYS, FAN_MIN_SHARE = 3, 0.1
+CHART_SIZE = 2500
+RULES = 2      # raise this when the counting changes, so days that are still online are counted again
 
 
 def parse_index(html):
@@ -142,9 +143,9 @@ def aggregate(paths, day, indo, db=None):
         SELECT l.rec, mode(recording_name) AS title, mode(artist_name) AS artist, mode(rel) AS release, any_value(ids) AS artist_ids,
                count(DISTINCT u) AS listeners, count(*) AS listens, any_value(ir.indo) IS NOT NULL AS indo
         FROM l JOIN fans USING (u) LEFT JOIN ir ON ir.rec = l.rec WHERE l.rec IS NOT NULL GROUP BY l.rec
-        HAVING count(DISTINCT u) >= 2 ORDER BY listeners DESC, listens DESC, l.rec LIMIT {CHART_SIZE}""")
+        HAVING count(DISTINCT u) >= 2 OR any_value(ir.indo) IS NOT NULL ORDER BY listeners DESC, listens DESC, l.rec LIMIT {CHART_SIZE}""")
     cols = [c[0] for c in chart.description]
     chart = [dict(zip(cols, r)) for r in chart.fetchall()]
     return artists, songs, chart, {"day": day, "listens": n, "listeners": people, "matched": round(matched / n, 4) if n else None,
-                                   "by_name": named, "fans": fans,
+                                   "by_name": named, "fans": fans, "rules": RULES,
                                    "group_sizes": dict(zip(("any", "2_and_10pct", "3_and_10pct"), sizes))}

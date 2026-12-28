@@ -2,7 +2,13 @@ name: Daily snapshot
 
 on:
   schedule:
-    - cron: '23 1 * * *'      # 08:23 WIB, so the list is ready before the app reveals it at 09:00
+    # Yesterday's file goes online after 07:00 WIB and the app reveals the list at 09:00. GitHub starts scheduled runs late or
+    # skips them, so there are several. The first one that finds the new file makes the list, the others stop within a minute.
+    - cron: '38 0 * * *'      # 07:38 WIB
+    - cron: '8 1 * * *'       # 08:08
+    - cron: '37 1 * * *'      # 08:37, makes a list even without the new file
+    - cron: '23 2 * * *'      # 09:23
+    - cron: '53 4 * * *'      # 11:53
   push:
     branches: [main]
     paths: ['engine/**', '.github/workflows/snapshot.yml']
@@ -17,11 +23,13 @@ permissions:
 
 concurrency:
   group: snapshot
-  cancel-in-progress: true       # a newer version of the engine replaces a run that is still busy
+  cancel-in-progress: ${{ github.event_name == 'push' }}       # only a newer engine may replace a run that is still busy
 
 jobs:
   snapshot:
     runs-on: ubuntu-latest
+    env:
+      FLAGS: ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v5
@@ -48,7 +56,7 @@ jobs:
       # The public server sends about 0.9 MB/s: one day is 8 to 27 minutes, the weekly artist file about 35.
       - name: Newest day
         timeout-minutes: 110
-        run: python -u -m engine.run --out data --days 1
+        run: python -u -m engine.run --out data --days 1 $FLAGS
 
       - name: Save the newest day
         if: always() && hashFiles('data/artists_id.json') != ''
@@ -65,7 +73,7 @@ jobs:
         run: |
           set -o pipefail
           for round in 1 2 3 4 5; do
-            python -u -m engine.run --out data --days "$DAYS" --minutes 40 | tee /tmp/round.txt
+            python -u -m engine.run --out data --days "$DAYS" --minutes 40 $FLAGS | tee /tmp/round.txt
             bash .github/save-data.sh
             if grep -q '^DAYS LEFT 0$' /tmp/round.txt; then break; fi
           done

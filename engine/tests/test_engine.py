@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import genres, lb_dump, outcomes, picks, run, score, sources
+from engine import clean, genres, lb_dump, outcomes, picks, run, score, sources
 
 ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-e15c6b24bdb5", "0b426ef7-ea85-495e-8790-f5d6976731ee"
 DAY = "2026-12-26"
@@ -49,7 +49,7 @@ def test_aggregate_counts_people_not_plays(tmp_path, as_int):
     assert "s9" not in s                           # imported history is ignored
     assert s["s1"]["listeners"] == 2 and s["s2"]["indo"]
     assert t["listens"] == 19 and t["matched"] == pytest.approx(18 / 19, abs=1e-4)
-    assert t["fans"] == 1 and [(c["rec"], c["listeners"]) for c in chart] == []   # one fan alone never makes a chart
+    assert t["fans"] == 1 and [(c["rec"], c["listeners"]) for c in chart] == [("s1", 1)]   # Indonesian songs are always kept, foreign ones need two people
     assert not any("user" in k or k == "u" for x in list(a.values()) + list(s.values()) for k in x)
 
 
@@ -197,6 +197,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     monkeypatch.setattr(lb_dump, "download", download)
     monkeypatch.setattr(sources, "indonesian_artists", listing)
     monkeypatch.setattr(sources, "kexp_picks", lambda since: {G1: 2})
+    monkeypatch.setattr(sources, "song_facts", lambda recs: {})
     monkeypatch.setattr(sources.net, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "sum.md"))
     monkeypatch.setattr("sys.argv", ["run", "--out", str(tmp_path / "data")])
@@ -209,6 +210,81 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     run.main()
     assert calls.count("ok") == 2 and calls.count("bad") == 3     # finished days are kept, failed ones are tried again
     assert "user_id" not in (run.json.dumps(run.load(str(tmp_path / "data/days" / (DAY + ".json.gz")))))
+
+
+def test_morning_runs_wait_for_the_file_and_then_do_nothing(tmp_path, monkeypatch, capsys):
+    clock = [dt.datetime(2026, 12, 28, 0, 38, tzinfo=dt.timezone.utc)]
+
+    class Now(dt.datetime):
+        @classmethod
+        def now(cls, tz=None): return clock[0]
+    online, calls = {DAY: ("a", 9e8)}, []
+
+    def download(g, folder):
+        calls.append(g)
+        write(f"{folder}/0.parquet")
+        return [f"{folder}/0.parquet"]
+    monkeypatch.setattr(run.dt, "datetime", Now)
+    monkeypatch.setattr(lb_dump, "available_days", lambda: dict(online))
+    monkeypatch.setattr(lb_dump, "download", download)
+    monkeypatch.setattr(sources, "indonesian_artists", lambda old, today, folder: {ID1: {"name": "Bernadya", "genre": "pop", "added": today}})
+    monkeypatch.setattr(sources, "kexp_picks", lambda since: {})
+    monkeypatch.setattr(sources, "song_facts", lambda recs: {})
+    monkeypatch.setattr(sources.net, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr("sys.argv", ["run", "--scheduled", "--out", str(tmp_path / "data")])
+    run.main()
+    assert "2026-12-27 is not online yet" in capsys.readouterr().out and not calls
+    online["2026-12-27"] = ("b", 9e8)
+    run.main()
+    assert sorted(calls) == ["a", "b"] and run.load(str(tmp_path / "data/today.json"))["newest_day"] == "2026-12-27"
+    clock[0] += dt.timedelta(minutes=60)
+    run.main()
+    assert "already up to date" in capsys.readouterr().out and len(calls) == 2
+
+
+def test_versions_of_a_song_are_one_row_with_a_lasting_id():
+    row = lambda rec, title, artist, ids, n: dict(rec=rec, title=title, artist=artist, artist_ids=ids, listeners=n, listens=n, indo=True, release=None)
+    day = lambda *r: {"totals": {"day": "2026-12-20"}, "artists": [], "songs": [], "chart": list(r)}
+    d = [day(row("r1", "Sesi Potret", "eńau & Ari Lesmana", ["e", "a"], 5), row("r2", "Sesi Potret (feat. Ari Lesmana)", "eńau", ["e"], 2),
+             row("name:1", "sesi potret", "Eńau", None, 1), row("r3", "Sesi Potret (Live)", "eńau", ["e"], 1))]
+    known = clean.one_row_per_song(d, {})
+    assert [(x["rec"], x["listeners"]) for x in d[0]["chart"]] == [("r1", 8), ("r3", 1)]
+    later = [day(row("r2", "Sesi Potret (feat. Ari Lesmana)", "eńau", ["e"], 9))]
+    assert clean.one_row_per_song(later, known) is known and later[0]["chart"][0]["rec"] == "r1"
+    assert clean.title_key("Gantung - Remastered 2025") == "gantung" and clean.title_key("!!!") == "!!!"
+
+
+def test_christmas_is_not_a_trend():
+    day = lambda d, n, t: {"totals": {"day": d}, "artists": [dict(id="x", listeners=n), dict(id="y", listeners=20)],
+                           "songs": [dict(title=t, artist_ids=["z"], listeners=5), dict(title="Komang", artist_ids=["y"], listeners=5)]}
+    days = [day("2026-12-20", 2, "Must Be Santa"), day("2026-12-24", 24, "Must Be Santa"), day("2026-12-25", 8, "Hello")]
+    assert clean.festive_artists(days) == {"x", "z"}
+    assert clean.festive_artists([day("2026-08-01", 2, "Must Be Santa")]) == set()
+    assert clean.festive("Malam Kudus") and not clean.festive("Natalie") and not clean.festive("Teh Hijau")
+
+
+def test_artists_without_a_country_are_found_by_their_listeners():
+    c = lambda rec, a, n: dict(rec=rec, title=rec, artist=a.upper(), artist_ids=[a], listeners=n, indo=False)
+    days = [{"totals": {}, "artists": [dict(id="idgitaf", indo=False)], "chart": [c("s", "idgitaf", 9), c("w", "oasis", 9), c("t", "tiny", 3)],
+             "songs": [c("s", "idgitaf", 14), c("w", "oasis", 900)]}]
+    assert clean.maybe_indonesian(days, {}) == {"idgitaf": ("IDGITAF", "s")}
+    clean.mark_indonesian(days, {"idgitaf"})
+    assert days[0]["artists"][0]["indo"] and days[0]["chart"][0]["indo"] and not days[0]["chart"][1]["indo"]
+
+
+def test_old_or_falling_songs_are_not_coming_hits():
+    days = many_days(28)
+    for j, d in enumerate(days):
+        d["chart"] += [dict(rec="fall", title="Turun", artist="F", release=None, artist_ids=["f"], listeners=30 - j, listens=1, indo=True),
+                       dict(rec="old", title="Lama", artist="L", release=None, artist_ids=["l"], listeners=25, listens=1, indo=True)]
+    short, plain, bar = picks.hits(days, [], {}, lambda recs: {"old": {"year": 2004, "cover": None, "areas": {}}}, 2027)
+    assert "up" in [r["rec"] for r in short] and not {"fall", "old"} & {r["rec"] for r in short} and "old" not in plain and 30 < bar < 32
+
+
+def test_enter_chance_follows_level_then_trend():
+    y = np.array([[9] * 14, [6] * 14, [1] * 14, list(range(3, 10)) + list(range(3, 10))], float)
+    p = score.enter_chance(np.array([0, 0, 0, .03]), np.full(4, .01), y, np.full(14, 100.), 10)
+    assert p[0] > p[1] > p[2] and p[3] > p[1]
 
 
 def test_links_fall_back_to_search_and_accept_only_real_song_links():
@@ -260,8 +336,8 @@ def test_daily_list_has_codes_reasons_links_and_reveals_at_nine():
     a1 = t["hits"][0]
     assert (a1["code"], a1["artist"], a1["song"]) == ("A1", "Up", "Naik")
     assert len(a1["line"]) == 28 and a1["artist_id"] == ID1 and t["line_from"] == "d00"
-    assert a1["why"]["en"] == "2.7 to 9.7 listeners a day over 28 days. Picked by Pop Hari Ini."
-    assert a1["why"]["id"] == "2,7 ke 9,7 pendengar per hari dalam 28 hari. Dipilih Pop Hari Ini."
+    assert a1["why"]["en"] == "2.7 to 9.7 listeners a day over 28 days. Entering the Top 50 now takes about 30.9. Picked by Pop Hari Ini."
+    assert a1["why"]["id"] == "2,7 ke 9,7 pendengar per hari dalam 28 hari. Batas masuk Top 50 sekarang sekitar 30,9. Dipilih Pop Hari Ini."
     assert not {h["rec"] for h in t["hits"]} & {f"h{i}" for i in range(50)}       # never a song already in the top 50
     assert t["underground_id"][0]["code"] == "B1" and t["underground_id"][0]["song"] == "Naik"
     assert all(x["links"]["spotify"]["url"] and x["links"]["ytmusic"]["url"] for k in ("hits", "underground_id", "underground_global", "chart") for x in t[k])

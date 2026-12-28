@@ -80,9 +80,26 @@ def reach(ids):
     return out
 
 
-def fresh_releases(days=90):
-    p = {"days": days, "past": "true", "future": "false", "sort": "release_date"}
-    return net.get(LB + "explore/fresh-releases/", params=p, timeout=120).json()["payload"]["releases"]
+HOME = re.compile(r"indonesia|jakarta|java|jawa|bandung|yogyakarta|surabaya|malang|medan|bali|denpasar|semarang|surakarta|bogor|depok|bekasi|tangerang|"
+                  r"makassar|palembang|padang|manado|ambon|kupang|banjarmasin|pontianak|lombok|sumatra|sulawesi|kalimantan|papua|aceh", re.I)
+
+
+def song_facts(recs):
+    """{recording id: {'year', 'cover' (a release with a cover, or None), 'areas': {artist id: place or None}}} from ListenBrainz."""
+    out, recs = {}, [r for r in dict.fromkeys(recs) if r and not r.startswith("name:")]
+    for i in range(0, len(recs), 25):
+        for attempt in range(3):
+            r = net.S.post(LB + "metadata/recording/", json={"recording_mbids": recs[i:i + 25], "inc": "artist release"}, timeout=60)
+            if r.status_code != 429:
+                break
+            time.sleep(int(r.headers.get("X-RateLimit-Reset-In", 10)) + 1)
+        r.raise_for_status()
+        for rec, x in r.json().items():
+            rel, art = x.get("release") or {}, x.get("artist") or {}
+            out[rec] = {"year": rel.get("year"), "cover": rel.get("caa_release_mbid") if rel.get("caa_id") else None,
+                        "areas": {a.get("artist_mbid"): a.get("area") for a in art.get("artists") or []}}
+        time.sleep(0.5)
+    return out
 
 
 def kexp_picks(since, pages=15):

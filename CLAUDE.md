@@ -17,12 +17,18 @@
 - **Honest numbers.** Missing is "-", never 0. Under 28 days of history, say "collecting data". Every pick is locked with its date.
   The model's chance is not shown as a percentage until real outcomes confirm it. `simulate.py` results are never quoted as
   real accuracy.
+- **Hit lane = chance of entering the top 50,** not fastest growth. On our first 13 real days, pure growth found 0 or 1 of 10 entrants and "closest
+  below the top 50" found 2 to 4. That simple rule is the baseline; keep it as strong as possible.
+- **Clean before ranking** (`clean.py`): one row per song, no Christmas songs, no nameless artists, no falling or old songs in the hit lane. A song's
+  id in `song_ids.json` never changes, or locked picks could not be judged.
+- **When the counting changes, raise `RULES` in `lb_dump.py`,** so days that are still online are counted again.
 - **Outcomes.** Hit lane: enters the top 50 of our Indonesia chart (7-day) within 28 days. Underground lane: averages at least 1.5x the listeners
   over the next 28 days. Always show precision@10 next to a simple baseline.
 - **Covers.** Load 250 px thumbnails from coverartarchive.org only when shown, with a link to the release. Never commit or pack them.
   Artist photos only from Wikimedia Commons, with the photographer and licence. Otherwise draw our own tile.
 - **Playback.** Visible official YouTube player, or open in YouTube/Spotify. No downloads, no background audio.
-- **Daily at 09:00 WIB.** The job runs at 08:23 WIB; `visible_from` makes the app reveal the list on time. A locked day never changes.
+- **Daily at 09:00 WIB.** GitHub skips or delays scheduled runs, so the job has five start times from 07:38 WIB and does nothing when the list is
+  up to date. `visible_from` makes the app reveal the list on time. A locked day never changes.
 - **Look: jukebox.** Picks are title strips with codes: A1 to A10 hits, B1 to B10 underground Indonesia, C1 to C10 underground global. Walnut,
   cherry red, amber glow, cream paper. Small text by default with a text-size slider. Original artwork only, no real jukebox model.
 - **Links.** Spotify first, YouTube Music second, on every strip. Exact link when MusicBrainz has one, otherwise a search link.

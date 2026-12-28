@@ -83,6 +83,20 @@ def forecast(slope, spread, days_seen, target=1.5):
     return np.exp(np.asarray(slope) * h), chance_growing(np.asarray(slope) * h, np.asarray(spread) * h, target)
 
 
+def enter_chance(slope, spread, daily, group, bar):
+    """Chance that a song's coming listeners a day are above `bar`, the level of the last song in the top 50.
+
+    Its own level counts most and its trend moves it, which is what real days showed to work. Few listeners means an uncertain level."""
+    share = np.asarray(group, float) / np.mean(group)
+    y, days = np.asarray(daily, float).sum(1), len(share)
+    per_day = y / share.sum()
+    mu, var = per_day.mean(), max(float(per_day.var() - per_day.mean() / days), 1e-6)
+    a, b = y + mu * mu / var, share.sum() + mu / var        # pulled toward the usual level, the more so with less data
+    h = horizon(days)
+    est, sd = np.log(a / b) + np.asarray(slope) * h, np.sqrt(1 / a + (np.asarray(spread) * h) ** 2)
+    return chance_growing(est, sd, bar)
+
+
 def chance_growing(est, sd, times=1.0):
     """Chance that growth (in log terms, with this spread) is above `times`. A model's opinion until real outcomes confirm it."""
     return 0.5 * (1 + np.vectorize(math.erf)((np.asarray(est) - math.log(times)) / (np.asarray(sd) * math.sqrt(2))))

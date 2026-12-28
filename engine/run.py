@@ -13,10 +13,12 @@ import time
 
 import numpy as np
 
-from . import lb_dump, score, sources
+from . import clean, lb_dump, score, sources
 
 KEEP_DAYS = 42
 ARTISTS_MAX_AGE = 7
+WIB = dt.timezone(dt.timedelta(hours=7))
+LATEST = "01:35"      # UTC. From 08:35 WIB on, a list is made even when yesterday's file is missing
 # How many lifetime ListenBrainz listeners still counts as "underground". Below the low end there is too little to measure.
 REACH = {"ID": (5, 300), "GLOBAL": (50, 3000)}
 MIN_WEEK = {"ID": 3, "GLOBAL": 12}  # listener-days needed in the recent window
@@ -67,7 +69,10 @@ def rank(days, reach=None, curators=None, added=None):
         return []
     days = days[-score.GOOD_DAYS:]
     info, m, site = matrix(days, added)
-    keep = np.flatnonzero(m[:, -7:].sum(1) >= min(MIN_WEEK.values()))
+    festive = clean.festive_artists(days)
+    keep = np.array([i for i, x in enumerate(info) if m[i, -7:].sum() >= min(MIN_WEEK.values()) and x["name"] and x["id"] not in festive], int)
+    if not len(keep):
+        return []
     info, m = [info[i] for i in keep], m[keep]
     slope, sd, spike = score.trend(m, site)
     size, chance = score.forecast(slope, sd, len(days))
@@ -112,7 +117,7 @@ def report(days, rows, picks, notes):
            f"- Days saved: {len(days)} ({days[0]['totals']['day']} to {t['day']})"] + [f"- {n}" for n in notes]
     seven = min(7, len(days))
     out += [f"\n## Indonesia chart, last {seven} days, among listeners of Indonesian music\n",
-            table(["#", "Artist", "Song", "Listener-days", "From"], [[i + 1, x["artist"], x["title"], x["listeners"], "ID" if x["indo"] else "abroad"]
+            table(["#", "Artist", "Song", "Listener-days", "From"], [[i + 1, x["artist"], x["title"], x["listeners"], "ID" if x["indo"] else "abroad" if x.get("artist_ids") else "?"]
                                                              for i, x in enumerate(indonesia_chart(days))])]
     out += [f"\n## Indonesian songs on {t['day']}, by different listeners worldwide\n",
             table(["#", "Artist", "Song", "Listeners", "Plays"], [[i + 1, s["artist"], s["title"], s["listeners"], s["listens"]] for i, s in enumerate(songs[:25])])]
@@ -131,6 +136,7 @@ def main():
     ap.add_argument("--out", default="data")
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--minutes", type=float, default=100, help="start no new day after this long, so the list is always written")
+    ap.add_argument("--scheduled", action="store_true", help="a morning run: do nothing when today's list is already up to date")
     o = ap.parse_args()
     began = time.monotonic()
     spent = lambda: (time.monotonic() - began) / 60
@@ -160,10 +166,21 @@ def main():
 
     match = {i: x["name"] if x.get("unique") and sources.safe_name(x["name"]) else None for i, x in art["artists"].items()}
     def done(day):
-        """A day counted with a half-finished artist list is counted again once the list is complete."""
+        """A day counted under older rules or with a half-finished artist list is counted again while its file is still online."""
         d = load(path("days", day + ".json.gz"))
-        return d is not None and (d["totals"].get("full_list", False) or not art["complete"])
-    todo = [d for d in list(lb_dump.available_days().items())[-o.days:] if not done(d[0])]
+        return d is not None and (d["totals"].get("rules") == lb_dump.RULES and d["totals"].get("full_list", False) or not art["complete"])
+    online = lb_dump.available_days()
+    todo = [d for d in list(online.items())[-o.days:] if not done(d[0])]
+    # GitHub may start a morning run late or not at all, so there are several. The first one with yesterday's file makes the list.
+    want, late = (now.date() - dt.timedelta(days=1)).isoformat(), now.strftime("%H:%M") >= LATEST
+    if o.scheduled:
+        t = load(path("today.json"), {})
+        if not todo and t.get("date") == now.astimezone(WIB).date().isoformat() and t.get("newest_day") == max(online, default=None):
+            print("Today's list is already up to date.\nDAYS LEFT 0")
+            return
+        if want not in online and not late:
+            print(f"{want} is not online yet, the next run tries again.\nDAYS LEFT 0")
+            return
     for day, (g, size) in reversed(todo):       # newest first, so today's list never waits for old days
         if spent() > o.minutes:
             break
@@ -186,6 +203,29 @@ def main():
     days = [load(path("days", n)) for n in names[-score.GOOD_DAYS:]]
     if not days:
         raise SystemExit("No daily file could be read:\n" + "\n".join(notes))
+
+    gaps = [d for d in (dt.date.fromisoformat(days[0]["totals"]["day"]) + dt.timedelta(days=i) for i in range(score.GOOD_DAYS))
+            if d.isoformat() < days[-1]["totals"]["day"] and d.isoformat() not in {x["totals"]["day"] for x in days}]
+    if gaps:
+        notes.append(f"Days without a public file: {', '.join(d.isoformat() for d in gaps)}")
+
+    same = clean.one_row_per_song(days, load(path("song_ids.json"), {}))
+    save(path("song_ids.json"), same)
+    likely = clean.maybe_indonesian(days, art["artists"])
+    try:
+        found = sources.song_facts([rec for _, rec in likely.values()])
+        new = {}
+        for a, (name, rec) in likely.items():
+            place = (found.get(rec) or {"areas": {}})["areas"].get(a, "unknown")
+            if place is None or sources.HOME.search(place):     # MusicBrainz knows the artist but gives no country, or a place in Indonesia
+                new[a] = {"name": name, "begin": None, "unique": False, "added": now.date().isoformat(), "by": "listeners"}
+        if new:
+            art["artists"].update(new)
+            save(path("artists_id.json"), art)
+            notes.append(f"Added as Indonesian because of who listens: {', '.join(x['name'] for x in new.values())}")
+    except Exception as e:
+        notes.append(f"Song facts failed: {type(e).__name__}: {e}")
+    clean.mark_indonesian(days, {i for i, x in art["artists"].items() if x.get("by") == "listeners"})
 
     known = {a["id"]: a["name"] for d in days for a in d["artists"] if a["name"]}
     known.update({i: x["name"] for i, x in art["artists"].items()})
@@ -219,7 +259,15 @@ def main():
             notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
     from . import genres, outcomes, picks as picker
     songs = load(path("songs_info.json"), {})
-    today = picker.build(days, rows, picks, now, sources.Details(songs, now.date()))
+
+    def facts(recs):
+        try:
+            return sources.song_facts(recs)
+        except Exception as e:
+            notes.append(f"Song facts failed: {type(e).__name__}: {e}")
+            return {}
+    today = picker.build(days, rows, picks, now, sources.Details(songs, now.date()), facts)
+    today["newest_day"] = days[-1]["totals"]["day"]
     save(path("songs_info.json"), songs)
     known_genres = load(path("genres.json"), {})
     for i, x in art["artists"].items():
@@ -232,13 +280,14 @@ def main():
         locked = path("picks", today["date"] + ".json")
         if os.path.exists(locked):
             today = load(locked)         # a locked day never changes, even if the job runs again
-        else:
+        elif today["newest_day"] >= want or late:      # a run in the middle of the night must not lock a list on older numbers
             save(locked, today)
     save(path("today.json"), today)
 
     results = load(path("results.json"), {"days": []})
     final = {j["date"]: j for j in results["days"] if j["closed"]}      # a closed day keeps its verdict for good
     all_days = [load(path("days", n)) for n in names[-KEEP_DAYS:]]
+    clean.one_row_per_song(all_days, same)
     folder = path("picks")
     for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if n[:10] not in final:
