@@ -50,12 +50,17 @@ def pick_daily(dumps, size_of):
     return out
 
 
+SEEN = {}      # what the server answered for each file, for the report: {(id, date, time): "size, when it was put online"}
+
+
 def available_days():
     dumps = parse_index(net.get(BASE).text)
 
     def size_of(g):
         r = net.S.head(spark_url(g), timeout=60, allow_redirects=True)
-        return int(r.headers.get("content-length", 0)) if r.ok else 0
+        size = int(r.headers.get("content-length", 0)) if r.ok else 0
+        SEEN[g] = f"{size / 1e6:.0f} MB, online {r.headers.get('last-modified', '?')}" if r.ok else f"HTTP {r.status_code}"
+        return size
 
     return pick_daily(dumps, size_of)
 

@@ -209,6 +209,9 @@ def main():
     if not days:
         raise SystemExit("No daily file could be read:\n" + "\n".join(notes))
 
+    if want not in online:
+        notes.append(f"{want} is not online yet. Latest files on the server:")
+        notes += [f"file {'-'.join(g)}: {s}" for g, s in sorted(lb_dump.SEEN.items(), key=lambda x: int(x[0][0]))[-16:]]
     gaps = [d for d in (dt.date.fromisoformat(days[0]["totals"]["day"]) + dt.timedelta(days=i) for i in range(score.GOOD_DAYS))
             if d.isoformat() < days[-1]["totals"]["day"] and d.isoformat() not in {x["totals"]["day"] for x in days}]
     if gaps:
