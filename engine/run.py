@@ -13,12 +13,12 @@ import time
 
 import numpy as np
 
-from . import clean, lb_dump, score, sources
+from . import clean, lb_dump, score, sources, when
+from .when import WIB
 
 KEEP_DAYS = 42
 ARTISTS_MAX_AGE = 7
-WIB = dt.timezone(dt.timedelta(hours=7))
-LATEST = "01:35"      # UTC. From 08:35 WIB on, a list is made even when yesterday's file is missing
+POLL = 300      # seconds between looks for yesterday's file
 # How many lifetime ListenBrainz listeners still counts as "underground". Below the low end there is too little to measure.
 REACH = {"ID": (5, 300), "GLOBAL": (50, 1500)}
 MIN_WEEK = {"ID": 6, "GLOBAL": 12}  # listener-days needed in the recent window
@@ -173,16 +173,18 @@ def main():
         d = load(path("days", day + ".json.gz"))
         return d is not None and (d["totals"].get("rules") == lb_dump.RULES and d["totals"].get("full_list", False) or not art["complete"])
     online = lb_dump.available_days()
+    want = when.wanted(now)
+    # A morning run that is early waits for yesterday's file, because GitHub may not start another one in time.
+    while o.scheduled and want not in online and not when.late(now):
+        print(f"{want} is not online yet, looking again in {POLL // 60} minutes.")
+        time.sleep(POLL)
+        now, online = dt.datetime.now(dt.timezone.utc), lb_dump.available_days()
+    late = when.late(now)
     todo = [d for d in list(online.items())[-o.days:] if not done(d[0])]
-    # GitHub may start a morning run late or not at all, so there are several. The first one with yesterday's file makes the list.
-    want, late = (now.date() - dt.timedelta(days=1)).isoformat(), now.strftime("%H:%M") >= LATEST
     if o.scheduled:
         t = load(path("today.json"), {})
         if not todo and t.get("date") == now.astimezone(WIB).date().isoformat() and t.get("newest_day") == max(online, default=None):
             print("Today's list is already up to date.\nDAYS LEFT 0")
-            return
-        if want not in online and not late:
-            print(f"{want} is not online yet, the next run tries again.\nDAYS LEFT 0")
             return
     for day, (g, size) in reversed(todo):       # newest first, so today's list never waits for old days
         if spent() > o.minutes:

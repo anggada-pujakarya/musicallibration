@@ -27,8 +27,8 @@
 - **Covers.** Load 250 px thumbnails from coverartarchive.org only when shown, with a link to the release. Never commit or pack them.
   Artist photos only from Wikimedia Commons, with the photographer and licence. Otherwise draw our own tile.
 - **Playback.** Visible official YouTube player, or open in YouTube/Spotify. No downloads, no background audio.
-- **Daily at 09:00 WIB.** GitHub skips or delays scheduled runs, so the job has five start times from 07:38 WIB and does nothing when the list is
-  up to date. `visible_from` makes the app reveal the list on time. A locked day never changes.
+- **Daily at 09:00 WIB.** GitHub starts scheduled runs hours late or skips them (since late November 2026), so one is asked for every hour. `when.py`
+  lets only one between 06:20 and 09:00 WIB, or a late one, do the work. `visible_from` makes the app reveal the list on time. A locked day never changes.
 - **Look: jukebox.** Picks are title strips with codes: A1 to A10 hits, B1 to B10 underground Indonesia, C1 to C10 underground global. Walnut,
   cherry red, amber glow, cream paper. Small text by default with a text-size slider. Original artwork only, no real jukebox model.
 - **Links.** Spotify first, YouTube Music second, on every strip. Exact link when MusicBrainz has one, otherwise a search link.

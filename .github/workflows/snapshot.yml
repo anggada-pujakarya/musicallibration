@@ -2,13 +2,9 @@ name: Daily snapshot
 
 on:
   schedule:
-    # Yesterday's file goes online after 07:00 WIB and the app reveals the list at 09:00. GitHub starts scheduled runs late or
-    # skips them, so there are several. The first one that finds the new file makes the list, the others stop within a minute.
-    - cron: '38 0 * * *'      # 07:38 WIB
-    - cron: '8 1 * * *'       # 08:08
-    - cron: '37 1 * * *'      # 08:37, makes a list even without the new file
-    - cron: '23 2 * * *'      # 09:23
-    - cron: '53 4 * * *'      # 11:53
+    # GitHub has started scheduled runs 8 hours late or not at all since late November 2026, so one is asked for every hour and
+    # whichever starts between 06:20 and 09:00 WIB makes the list. engine/when.py stops all the others within seconds.
+    - cron: '38 * * * *'
   push:
     branches: [main]
     paths: ['engine/**', '.github/workflows/snapshot.yml']
@@ -34,18 +30,29 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Anything to do?
+        id: gate
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit; fi
+          git fetch -q --depth 1 origin data || true
+          (git show FETCH_HEAD:today.json 2>/dev/null || echo '{}') | python3 engine/when.py >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: engine/requirements.txt
 
       - run: pip install -r engine/requirements.txt pyarrow
+        if: steps.gate.outputs.go == 'true'
 
       - name: Unit tests
+        if: steps.gate.outputs.go == 'true'
         run: python -m pytest -q
 
       - name: Get the saved days
+        if: steps.gate.outputs.go == 'true'
         run: |
           if git ls-remote --exit-code origin data >/dev/null; then
             git fetch -q --depth 1 origin data
@@ -55,6 +62,7 @@ jobs:
       # Newest day first, saved straight away, so the app has its list even when filling in older days takes long.
       # The public server sends about 0.9 MB/s: one day is 8 to 27 minutes, the weekly artist file about 35.
       - name: Newest day
+        if: steps.gate.outputs.go == 'true'
         timeout-minutes: 110
         run: python -u -m engine.run --out data --days 1 $FLAGS
 
@@ -66,6 +74,7 @@ jobs:
 
       # Saves about once an hour, so a stopped run keeps what it has done.
       - name: Older days
+        if: steps.gate.outputs.go == 'true'
         env:
           DAYS: ${{ inputs.days || '14' }}
           TOKEN: ${{ github.token }}

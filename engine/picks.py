@@ -13,7 +13,8 @@ WIB = dt.timezone(dt.timedelta(hours=7))
 REVEAL_HOUR = 9
 CHART_TOP = 50
 HIT_MIN_WEEK = 6      # listener-days in the last week before a song can be a hit pick
-SHORTLIST = 25        # songs that get a closer look at MusicBrainz
+HIT_MAX_AGE, LANE_MAX_AGE = 1, 10      # years: hits are from this year or last, an underground artist is not known for a song over ten years old
+SHORTLIST = 40        # songs that get a closer look at MusicBrainz
 
 
 def per_day(row):
@@ -54,6 +55,11 @@ def by_artist(rows, n=10):
     return out[:n]
 
 
+def too_old(first, year, age):
+    """`first` is a year or a date that starts with one. Unknown is not old."""
+    return bool(first) and int(str(first)[:4]) < year - age
+
+
 def hits(days, artist_rows, curators, facts, year):
     """Songs just outside our Indonesia top 50 with the best chance of entering it. Returns (shortlist, simple rule's ten, bar).
 
@@ -64,7 +70,9 @@ def hits(days, artist_rows, curators, facts, year):
     info, m, group = song_matrix(days)
     chart = run.indonesia_chart(days, CHART_TOP)
     top = {x["rec"] for x in chart}
-    ok = [i for i, x in enumerate(info) if x["rec"] not in top and m[i, -7:].sum() >= HIT_MIN_WEEK and not clean.festive(x["title"])]
+    xmas = clean.festive_songs(info)
+    ok = [i for i, x in enumerate(info) if x["rec"] not in top and m[i, -7:].sum() >= HIT_MIN_WEEK and not clean.festive(x["title"])
+          and clean.text_key(x) not in xmas]
     if not ok or len(chart) < CHART_TOP:
         return [], [], None
     known = facts([info[i]["rec"] for i in ok])
@@ -73,8 +81,8 @@ def hits(days, artist_rows, curators, facts, year):
     size = score.forecast(slope, sd, len(days))[0]
     bar = chart[-1]["listeners"] / group[-7:].sum() * group.mean()
     chance = score.enter_chance(slope, sd, m, group, bar)
-    # An old song near the top 50 is a classic, not a coming hit, unless it is clearly on its way up again.
-    old = np.array([bool(x.get("year")) and x["year"] < year - 1 for x in info]) & ~((size >= 1.5) & (spike <= 1))
+    # An old song near the top 50 is a classic, not a coming hit. With a group this small, a sudden rise of one is mostly chance.
+    old = [too_old(x.get("year"), year, HIT_MAX_AGE) for x in info]
     rising = {r["id"] for r in artist_rows if r["forecast"] >= 1.15 and r["spike"] <= 1}
     agree = np.array([sum(a in rising for a in (x["artist_ids"] or [])[:1]) + len({c for a in x["artist_ids"] or [] for c in curators.get(a, [])})
                       for x in info], float)
@@ -126,6 +134,8 @@ def build(days, artist_rows, curators, now, details, facts=lambda recs: {}):
         first = r["d"]["first"] or ""
         if len(first) == 10:
             r["score"] += score.W["fresh"] * float(np.exp(-max((here.date() - dt.date.fromisoformat(first)).days, 0) / 45))
+    short = [r for r in short if not too_old(r["d"]["first"], here.year, HIT_MAX_AGE)]      # MusicBrainz's date is the exact one
+
     def dated(d, rec):
         """MusicBrainz's exact date, else the year ListenBrainz gives."""
         return d if d["first"] or not known.get(rec, {}).get("year") else {**d, "first": str(known[rec]["year"])}
@@ -133,8 +143,9 @@ def build(days, artist_rows, curators, now, details, facts=lambda recs: {}):
     out["hits"], best = [], by_artist(sorted(short, key=lambda r: -r["score"]))
     lanes = {}
     for k, _, w in LANES:       # a strip without a song gives nobody anything to play
-        both = ((r, best_song(days, r["id"])) for r in run.lane(artist_rows, w, 200))
-        lanes[k] = [(r, s) for r, s in both if s][:10]
+        both = [(r, s) for r in run.lane(artist_rows, w, 80) if clean.title_key(r["name"]) not in clean.KNOWN and (s := best_song(days, r["id"]))]
+        ask([s["rec"] for _, s in both])
+        lanes[k] = [(r, s) for r, s in both if not too_old(known.get(s["rec"], {}).get("year"), here.year, LANE_MAX_AGE)][:10]
     chart = run.indonesia_chart(days, CHART_TOP)
     ask([r["rec"] for r in best] + [s["rec"] for k in lanes for _, s in lanes[k] if s] + [x["rec"] for x in chart])
     for i, r in enumerate(best):

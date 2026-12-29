@@ -24,7 +24,7 @@ No music is hosted, downloaded or leaked here.
 
 ## How it works
 
-1. **Every morning from 07:38 WIB** (with backup start times, because GitHub sometimes skips one) a GitHub Action reads ListenBrainz's public daily file (CC0), counts how many *different people*
+1. **Every morning before 09:00 WIB** (GitHub sometimes starts it hours late, so the time is not guaranteed) a GitHub Action reads ListenBrainz's public daily file (CC0), counts how many *different people*
    heard each artist and song, and saves only those counts to the `data` branch. Listener numbers are never saved.
 2. **Indonesian or global?** MusicBrainz's public artist file decides, read once a week. Listens that ListenBrainz could
    not match are recognised by exact artist name, but only when the name is distinctive.

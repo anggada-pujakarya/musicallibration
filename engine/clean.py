@@ -10,6 +10,7 @@ BARE_FEAT = re.compile(r"\s(?:feat|ft|featuring)\.? .*$")
 FESTIVE = re.compile(r"christmas|xmas|x-mas|santa|\bno[eë]l\b|navidad|\bnatale?\b|weihnacht|jingle|sleigh|snowman|reindeer|rudolph|mistletoe|"
                      r"silent night|holy night|malam kudus|winter wonderland|let it snow|frosty|feliz|deck the hall|holiday|ein ros|bethlehem|merry")
 FAN_SHARE, FAN_DAYS = 0.3, 8
+KNOWN = {"doel sumbang", "rio febrian"}      # household names that only look small on ListenBrainz: never "underground"
 # Foreign acts with mostly Indonesian fans and no country on MusicBrainz. The report names every artist added by listeners, so check it.
 NOT_INDONESIAN = {"81aaa45a-6a1d-4056-86a7-bd10e907015f"}      # FUR, from Brighton
 
@@ -64,6 +65,11 @@ def one_row_per_song(days, known):
 
 def festive(title):
     return bool(title and FESTIVE.search(title.lower()))
+
+
+def festive_songs(rows):
+    """Text keys of songs that also exist with a Christmas title, such as "What If I Call (Merry Christmas, i miss you)"."""
+    return {title_key(x["artist"]) + "|" + title_key(re.split(r"[\(\[]", x["title"])[0]) for x in rows if festive(x["title"])}
 
 
 def festive_artists(days):

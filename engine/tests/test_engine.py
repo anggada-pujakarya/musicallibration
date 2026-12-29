@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import clean, genres, lb_dump, outcomes, picks, run, score, sources
+from engine import clean, genres, when, lb_dump, outcomes, picks, run, score, sources
 
 ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-e15c6b24bdb5", "0b426ef7-ea85-495e-8790-f5d6976731ee"
 DAY = "2026-12-26"
@@ -213,7 +213,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
 
 
 def test_morning_runs_wait_for_the_file_and_then_do_nothing(tmp_path, monkeypatch, capsys):
-    clock = [dt.datetime(2026, 12, 28, 0, 38, tzinfo=dt.timezone.utc)]
+    clock = [dt.datetime(2026, 12, 27, 23, 58, tzinfo=dt.timezone.utc)]
 
     class Now(dt.datetime):
         @classmethod
@@ -232,14 +232,27 @@ def test_morning_runs_wait_for_the_file_and_then_do_nothing(tmp_path, monkeypatc
     monkeypatch.setattr(sources, "song_facts", lambda recs: {})
     monkeypatch.setattr(sources.net, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr("sys.argv", ["run", "--scheduled", "--out", str(tmp_path / "data")])
+
+    def sleep(s):
+        clock[0] += dt.timedelta(seconds=s)
+        if clock[0].strftime("%H:%M") == "00:13":
+            online["2026-12-27"] = ("b", 9e8)
+    monkeypatch.setattr(run.time, "sleep", sleep)
     run.main()
-    assert "2026-12-27 is not online yet" in capsys.readouterr().out and not calls
-    online["2026-12-27"] = ("b", 9e8)
-    run.main()
+    assert capsys.readouterr().out.count("2026-12-27 is not online yet") == 3
     assert sorted(calls) == ["a", "b"] and run.load(str(tmp_path / "data/today.json"))["newest_day"] == "2026-12-27"
     clock[0] += dt.timedelta(minutes=60)
     run.main()
     assert "already up to date" in capsys.readouterr().out and len(calls) == 2
+
+
+def test_only_a_morning_run_works():
+    at = lambda h, m, d=28: dt.datetime(2026, 12, d, h, m, tzinfo=when.WIB)
+    old, new = {"date": "2026-12-27", "newest_day": "2026-12-26"}, {"date": "2026-12-28", "newest_day": "2026-12-27"}
+    assert "too early" in when.reason_to_stop(at(3, 0), old) and when.reason_to_stop(at(6, 30), old) is None
+    assert "up to date" in when.reason_to_stop(at(9, 0), new) and "up to date" in when.reason_to_stop(at(22, 0), new)
+    assert when.reason_to_stop(at(16, 58), old) is None and when.reason_to_stop(at(7, 0), {}) is None       # late is better than never
+    assert when.wanted(at(3, 0)) == "2026-12-27" and not when.late(at(3, 0)) and when.late(at(8, 35))
 
 
 def test_versions_of_a_song_are_one_row_with_a_lasting_id():
@@ -260,6 +273,7 @@ def test_christmas_is_not_a_trend():
     days = [day("2026-12-20", 2, "Must Be Santa"), day("2026-12-24", 24, "Must Be Santa"), day("2026-12-25", 8, "Hello")]
     assert clean.festive_artists(days) == {"x", "z"}
     assert clean.festive_artists([day("2026-08-01", 2, "Must Be Santa")]) == set()
+    assert clean.festive_songs([dict(artist="Al", title="What If I Call (Merry Christmas, i miss you)")]) == {"al|what if i call"}
     assert clean.festive("Malam Kudus") and not clean.festive("Natalie") and not clean.festive("Teh Hijau")
 
 
@@ -279,6 +293,11 @@ def test_old_or_falling_songs_are_not_coming_hits():
                        dict(rec="old", title="Lama", artist="L", release=None, artist_ids=["l"], listeners=25, listens=1, indo=True)]
     short, plain, bar = picks.hits(days, [], {}, lambda recs: {"old": {"year": 2004, "cover": None, "areas": {}}}, 2027)
     assert "up" in [r["rec"] for r in short] and not {"fall", "old"} & {r["rec"] for r in short} and "old" not in plain and 30 < bar < 32
+
+
+def test_age_limit_reads_years_and_dates():
+    assert picks.too_old(1997, 2026, 1) and picks.too_old("2023-04-13", 2026, 1) and not picks.too_old("2025-06-27", 2026, 1)
+    assert not picks.too_old(None, 2026, 1) and picks.too_old("2008", 2026, 10) and not picks.too_old(2016, 2026, 10)
 
 
 def test_enter_chance_follows_level_then_trend():
