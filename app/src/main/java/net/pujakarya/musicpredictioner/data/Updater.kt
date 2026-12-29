@@ -51,7 +51,7 @@ class Updater(private val context: Context, private val http: OkHttpClient = Htt
             mkdirs()
             listFiles()?.forEach { it.delete() }
         }
-        val out = File(dir, "Music-Predictioner-${info.version}.apk")
+        val out = File(dir, "Musicallibration-${info.version}.apk")
         http.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("Download HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("Empty download")

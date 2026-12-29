@@ -3,6 +3,7 @@ package net.pujakarya.musicpredictioner
 import net.pujakarya.musicpredictioner.daily.Daily
 import net.pujakarya.musicpredictioner.data.AppJson
 import net.pujakarya.musicpredictioner.data.Day
+import net.pujakarya.musicpredictioner.data.Lane
 import net.pujakarya.musicpredictioner.data.SongMatch
 import net.pujakarya.musicpredictioner.data.SpArtist
 import net.pujakarya.musicpredictioner.data.SpTrack
@@ -48,6 +49,7 @@ class RulesTest {
         val raw = """{"schema":1,"date":"2027-01-14","visible_from":"2027-01-14T09:00:00+07:00","days_saved":28,"ready":true,"new_field":[1],
             "hits":[{"code":"A1","artist":"Up","song":"Naik","rec":"r","cover":"https://coverartarchive.org/release/abc/front-250","why":{"en":"e","id":"i"},
             "links":{"spotify":{"url":"https://open.spotify.com/search/x","exact":false},"ytmusic":{"url":"https://music.youtube.com/watch?v=abcdefghijk","exact":true}},"line":[1,2.5],"genre":null}],
+            "mine":[{"code":"D2","artist":"Dongker","added":"2026-12-29","verdict":{"state":"already","on":null}}],
             "chart":[{"rank":1,"artist":"S","song":"T","rec":"q","listeners":12}]}"""
         val d = AppJson.decodeFromString(Day.serializer(), raw)
         val a1 = d.hits.single()
@@ -55,6 +57,8 @@ class RulesTest {
         assertEquals("https://musicbrainz.org/release/abc", a1.coverPage)
         assertNull(a1.genre)
         assertEquals("1", d.chart.single().label)
+        assertEquals("already", d.lane(Lane.D).single().verdict?.state)
+        assertTrue(Day().lane(Lane.D).isEmpty())
     }
 
     @Test

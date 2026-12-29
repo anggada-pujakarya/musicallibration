@@ -70,6 +70,12 @@ for name, size in (("cover", "1080x1728"), ("inner", "2160x1620")):
         shell("input keyevent 4")
     tap("Underground Indonesia")
     snap(f"{name}-3-lane-b")
+    tap("Temuan sendiri")
+    snap(f"{name}-3b-finds")
+    tap("Kita Lewati Berdua")
+    snap(f"{name}-3c-find")
+    if name == "cover":
+        shell("input keyevent 4")
     tap("Top 50")
     snap(f"{name}-4-top50")
     tap("Skor")

@@ -51,7 +51,7 @@ object StoryCard {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
         val cherry = Color.parseColor("#A81426")
-        val laneColor = when (lane) { Lane.A -> cherry; Lane.B -> Color.parseColor("#8A4300"); Lane.C -> Color.parseColor("#0D5A60") }
+        val laneColor = when (lane) { Lane.A -> cherry; Lane.B -> Color.parseColor("#8A4300"); Lane.C -> Color.parseColor("#0D5A60"); Lane.D -> Color.parseColor("#5B2A6B") }
         val cream = Color.parseColor("#FFF4DC")
         val amber = Color.parseColor("#FFB42E")
         val walnut = Color.parseColor("#2B1410")
@@ -77,7 +77,7 @@ object StoryCard {
         val typed = font(c, R.font.courier_prime_bold)
         val bold = font(c, R.font.barlow_bold)
         val mid = Layout.Alignment.ALIGN_CENTER
-        g.block("Music Predictioner", marquee, 74f, Color.parseColor("#FFC65C"), 200f, 440f, W - 400, mid, 1)
+        g.block("Musicallibration", marquee, 74f, Color.parseColor("#FFC65C"), 200f, 440f, W - 400, mid, 1)
         g.block(date, bold, 38f, Color.parseColor("#F3DFBA"), 180f, 520f, W - 360, mid)
 
         // The record behind the strip.
@@ -118,6 +118,7 @@ object StoryCard {
         }
 
         val note = when {
+            lane == Lane.D -> if (en) "My own find" else "Temuanku sendiri"
             !ready -> if (en) "Warm-up list, not a prediction yet" else "Daftar pemanasan, belum prediksi"
             lane == Lane.A -> if (en) "Predicted to climb in Indonesia" else "Diprediksi naik di Indonesia"
             else -> if (en) "Underground, and growing" else "Underground, dan sedang naik"
@@ -129,7 +130,7 @@ object StoryCard {
 
     fun share(c: Context, p: Pick, lane: Lane, date: String, ready: Boolean, lang: Lang) {
         val dir = File(c.cacheDir, "story").apply { mkdirs() }
-        val file = File(dir, "music-predictioner-${p.label}.png")
+        val file = File(dir, "musicallibration-${p.label}.png")
         file.outputStream().use { draw(c, p, lane, date, ready, lang).compress(Bitmap.CompressFormat.PNG, 100, it) }
         val uri = FileProvider.getUriForFile(c, "${c.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

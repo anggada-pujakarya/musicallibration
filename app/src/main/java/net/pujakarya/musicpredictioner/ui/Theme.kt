@@ -38,6 +38,7 @@ object Juke {
         Lane.A -> Cherry
         Lane.B -> Color(0xFF8A4300)
         Lane.C -> Color(0xFF0D5A60)
+        Lane.D -> Color(0xFF5B2A6B)
     }
 }
 

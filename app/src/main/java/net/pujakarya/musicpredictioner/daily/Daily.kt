@@ -134,7 +134,7 @@ class JukeWidget : AppWidgetProvider() {
             v.setTextViewText(
                 R.id.widget_top,
                 when {
-                    day == null -> "Music Predictioner"
+                    day == null -> "Musicallibration"
                     !day.ready -> if (en) "Warm-up, ${day.daysSaved}/${day.daysNeeded} days" else "Pemanasan, ${day.daysSaved}/${day.daysNeeded} hari"
                     else -> if (en) "Today's number one" else "Nomor satu hari ini"
                 },

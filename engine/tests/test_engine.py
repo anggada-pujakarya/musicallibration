@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import clean, genres, when, lb_dump, outcomes, picks, run, score, sources
+from engine import clean, finds, genres, when, lb_dump, outcomes, picks, run, score, sources
 
 ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-e15c6b24bdb5", "0b426ef7-ea85-495e-8790-f5d6976731ee"
 DAY = "2026-12-26"
@@ -244,6 +244,15 @@ def test_morning_runs_wait_for_the_file_and_then_do_nothing(tmp_path, monkeypatc
     clock[0] += dt.timedelta(minutes=60)
     run.main()
     assert "already up to date" in capsys.readouterr().out and len(calls) == 2
+    monkeypatch.setenv("FINDS", run.json.dumps([{"artist": "Bernadya", "song": "One"}]))
+    run.main()                                            # new finds are always worth a run
+    t = run.load(str(tmp_path / "data/today.json"))
+    assert "already" not in capsys.readouterr().out and t["mine"][0]["code"] == "D1" and t["mine"][0]["added"] == "2026-12-28"
+    assert run.load(str(tmp_path / "data/results.json"))["score"]["mine"] == {"right": 0, "of": 0}
+    monkeypatch.setenv("FINDS", "{broken")
+    monkeypatch.setattr("sys.argv", ["run", "--out", str(tmp_path / "data")])
+    run.main()
+    assert "could not be read" in capsys.readouterr().out and len(run.load(str(tmp_path / "data/finds.json"))) == 1
 
 
 def test_two_empty_files_mean_the_day_is_missing(monkeypatch):
@@ -252,6 +261,69 @@ def test_two_empty_files_mean_the_day_is_missing(monkeypatch):
     assert not lb_dump.will_not_come("2026-12-27") and not lb_dump.will_not_come("2026-12-28")
     lb_dump.SEEN[("2880", "20261229", "000003")] = "0 MB, online x"
     assert lb_dump.will_not_come("2026-12-28")
+
+
+def finds_days(first, n, rank=99):
+    """`n` days from `first`: fifty steady hits, plus "Senja" by Kunto & Teman with `rank(j)` listeners on day j."""
+    out = []
+    for j in range(n):
+        c = [dict(rec=f"h{i}", title=f"H{i}", artist=f"S{i}", artist_ids=[f"s{i}"], listeners=10, listens=10, indo=True) for i in range(50)]
+        c += [dict(rec="r1", title="Senja (feat. Teman)", artist="Kunto & Teman", artist_ids=["k", "t"], listeners=rank(j), listens=1, indo=True)]
+        out.append({"totals": {"day": (first + dt.timedelta(days=j)).isoformat(), "fans": 100}, "chart": c, "songs": [], "artists": [dict(id="k", name="Kunto", listeners=rank(j))]})
+    return out
+
+
+def test_finds_are_read_dated_and_cannot_be_hidden():
+    assert finds.read("") is None and finds.read(" ") is None and finds.read("[]") == []
+    a = finds.read(run.json.dumps([{"artist": "  Kunto\n", "song": "Senja", "link": "x", "note": "private"}, {"artist": "", "song": "?"}, 7]))
+    assert a == [{"artist": "Kunto", "song": "Senja", "link": "x"}]
+    with pytest.raises(ValueError):
+        finds.read("{}")
+    f = finds.merge([], a + a + [{"artist": "Typo", "song": None, "link": ""}], "2026-12-29")
+    assert [(x["n"], x["artist"], x["since"]) for x in f] == [(1, "Kunto", "2026-12-29"), (2, "Typo", "2026-12-29")]
+    assert finds.merge(f, None, "2026-12-30") is f
+    f = finds.merge(f, a, "2026-12-29")                   # removed on its first day: gone for good
+    assert [x["n"] for x in f] == [1]
+    f = finds.merge(f, [{"artist": "Baru", "song": None, "link": ""}], "2027-01-05")
+    assert [(x["n"], x["gone"], x["since"]) for x in f] == [(1, True, "2026-12-29"), (2, False, "2027-01-05")]
+
+
+def test_a_find_is_right_once_it_enters_the_top_50():
+    since = dt.date(2026, 12, 20)
+    days = finds_days(dt.date(2026, 12, 10), 20, lambda j: 2 if j < 14 else 40)
+    f = finds.merge([], [{"artist": "kunto", "song": "SENJA", "link": "https://open.spotify.com/intl-id/track/" + "a" * 22 + "?si=1"}, {"artist": "Kunto", "song": None, "link": ""},
+                         {"artist": "H", "song": "H1", "link": ""}, {"artist": "S1", "song": "H1", "link": ""}], since.isoformat())
+    for x in f:
+        finds.locate(x, days)
+        finds.judge(x, days, dt.date(2026, 12, 30))
+    assert (f[0]["rec"], f[0]["artist"], f[0]["state"], f[0]["on"]) == ("r1", "Kunto & Teman", "right", "2026-12-25")
+    assert f[1]["artist_id"] == "k" and f[1]["base"] == 2 and f[1]["state"] == "open"
+    assert "rec" not in f[2] and f[2]["state"] == "open" and f[3]["state"] == "already"
+    s = finds.strips(f, days, lambda *a: {"links": {}, "first": None}, lambda recs: {})
+    assert [x["code"] for x in s] == ["D4", "D3", "D2", "D1"] and s[3]["links"]["spotify"] == {"url": "https://open.spotify.com/track/" + "a" * 22, "exact": True}
+    assert "Now number" in s[3]["why"]["en"] and s[1]["line"] == [] and "No listeners" in s[1]["why"]["en"] and s[3]["verdict"]["state"] == "right"
+    assert finds.score(f) == {"right": 1, "of": 1}
+    t = finds.for_sheet(f, s)
+    assert t[0]["typed"] == ["kunto", "SENJA"] and t[0]["a_day"] == 34.6 and t[2]["heard"] is False
+
+
+def test_an_artist_find_is_judged_after_28_days():
+    days = finds_days(dt.date(2026, 11, 20), 42, lambda j: 4 if j < 12 else 7)
+    f = finds.merge([], [{"artist": "Kunto", "song": None, "link": ""}, {"artist": "Nobody", "song": "None", "link": ""}], "2026-12-02")
+    for x in f:
+        finds.locate(x, days)
+        finds.judge(x, days, dt.date(2026, 12, 31))
+    assert (f[0]["base"], f[0]["state"], f[1]["state"]) == (4, "right", "wrong")
+    f[0]["state"] = "open"
+    finds.judge(f[0], days[:20], dt.date(2026, 12, 31))
+    assert f[0]["state"] == "unknown"                    # too few days to say
+
+
+def test_links_people_paste():
+    yt = {"ytmusic": {"url": "https://music.youtube.com/watch?v=abcdefghijk", "exact": True}}
+    for u in ("https://youtu.be/abcdefghijk?si=x", "https://www.youtube.com/watch?v=abcdefghijk&t=3", "https://music.youtube.com/watch?list=1&v=abcdefghijk"):
+        assert finds.own_link(u) == yt
+    assert finds.own_link("https://evil.example/open.spotify.com/track/" + "a" * 22) == {} and finds.own_link(None) == {}
 
 
 def test_only_a_morning_run_works():

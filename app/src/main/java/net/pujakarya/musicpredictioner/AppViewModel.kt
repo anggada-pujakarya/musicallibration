@@ -59,6 +59,7 @@ data class UiState(
     val error: String? = null,
     val message: String? = null,
     val notify: Boolean = false,
+    val findsSheet: String = "",
     val spotifyId: String = "",
     val spotifyOn: Boolean = false,
     val spotifyAuto: Boolean = false,
@@ -91,7 +92,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         UiState(
             lang = if (prefs.langEn) Lang.EN else Lang.ID, textScale = prefs.textScale, notify = prefs.notify,
-            spotifyId = prefs.spotifyClientId, spotifyOn = spotify.connected, spotifyAuto = prefs.spotifyAuto, saved = prefs.savedSongs,
+            findsSheet = prefs.findsSheet, spotifyId = prefs.spotifyClientId, spotifyOn = spotify.connected, spotifyAuto = prefs.spotifyAuto, saved = prefs.savedSongs,
         ),
     )
     val state = _state.asStateFlow()
@@ -201,6 +202,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say(t("Izin notifikasi ditolak. Aktifkan lewat setelan ponsel.", "Notifications are blocked. Turn them on in the phone's settings."))
     }
 
+    /* ---------------- Own finds: typed in a Google Sheet, judged by the engine ---------------- */
+
+    fun findsSheet(v: String) {
+        val clean = v.trim()
+        if (clean.isNotEmpty() && !clean.startsWith("https://docs.google.com/spreadsheets/")) {
+            say(t("Itu bukan link Google Sheet.", "That isn't a Google Sheet link."))
+            return
+        }
+        prefs.findsSheet = clean
+        _state.update { it.copy(findsSheet = clean) }
+        say(if (clean.isEmpty()) t("Link dihapus.", "Link removed.") else t("Link tersimpan.", "Link saved."))
+    }
+
+    /** The sheet to open, or null after sending the person to the place where its link goes. */
+    fun findsSheetOrAsk(): String? = prefs.findsSheet.ifBlank {
+        tab(Tab.SETTINGS)
+        say(t("Tempel dulu link Google Sheet temuanmu di sini.", "First paste the link to your finds sheet here."))
+        null
+    }
+
     /* ---------------- Story card ---------------- */
 
     fun share(p: Pick, dateText: String) {
@@ -271,7 +292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(saving = true) }
             try {
                 when (val r = spotify.save(p)) {
-                    SaveResult.Saved -> say(t("Masuk ke playlist Music Predictioner.", "Added to your Music Predictioner playlist."))
+                    SaveResult.Saved -> say(t("Masuk ke playlist Musicallibration.", "Added to your Musicallibration playlist."))
                     SaveResult.Already -> say(t("Sudah ada di playlist.", "Already in the playlist."))
                     SaveResult.NotFound -> say(t("Lagu ini tidak ditemukan di Spotify.", "This song wasn't found on Spotify."))
                     is SaveResult.Choose -> _state.update { it.copy(choice = Choice(p, r.options)) }
@@ -293,7 +314,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(saving = true) }
             try {
                 spotify.saveChosen(c.pick, t)
-                say(this@AppViewModel.t("Masuk ke playlist Music Predictioner.", "Added to your Music Predictioner playlist."))
+                say(this@AppViewModel.t("Masuk ke playlist Musicallibration.", "Added to your Musicallibration playlist."))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -384,7 +405,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun installUpdate() {
         val file = _state.value.update.downloaded ?: return
         if (!updater.canInstall()) {
-            say(t("Izinkan \"Instal aplikasi tidak dikenal\" untuk Music Predictioner, lalu ketuk Instal lagi.", "Allow \"Install unknown apps\" for Music Predictioner, then tap Install again."))
+            say(t("Izinkan \"Instal aplikasi tidak dikenal\" untuk Musicallibration, lalu ketuk Instal lagi.", "Allow \"Install unknown apps\" for Musicallibration, then tap Install again."))
             updater.openInstallPermissionSettings()
             return
         }

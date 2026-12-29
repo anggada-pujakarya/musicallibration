@@ -93,7 +93,7 @@ fun Marquee(sub: String, big: Boolean, end: @Composable () -> Unit = {}) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // The name always stays on one line: its size follows the width of the arch, not the phone's font size.
             val name = with(LocalDensity.current) { minOf(maxWidth / 11f, if (big) 30.dp else 23.dp).toSp() }
-            Text("Music Predictioner", color = Juke.Glow, fontFamily = FontMarquee, fontSize = name, lineHeight = name * 1.2f, maxLines = 1, softWrap = false)
+            Text("Musicallibration", color = Juke.Glow, fontFamily = FontMarquee, fontSize = name, lineHeight = name * 1.2f, maxLines = 1, softWrap = false)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Body(sub, Modifier.weight(1f, fill = false), Juke.Soft, 13.sp, align = TextAlign.Center)
@@ -112,6 +112,7 @@ fun Key(
     pressed: Boolean = false,
     enabled: Boolean = true,
     height: Dp = 52.dp,
+    side: Dp = 8.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -125,7 +126,7 @@ fun Key(
                 .background(if (enabled) color else Juke.KeyEdge)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .heightIn(min = height)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = side, vertical = 6.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -138,23 +139,27 @@ fun KeyText(text: String, color: Color = Juke.Walnut, size: TextUnit = 15.sp) =
     Text(text, color = color, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size * 1.15f, textAlign = TextAlign.Center)
 
 @Composable
-fun LaneKeys(lane: Lane, onLane: (Lane) -> Unit) {
+fun LaneKeys(lane: Lane, lanes: List<Lane>, onLane: (Lane) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val narrow = maxWidth < 375.dp       // the letter goes on top, so "Underground" never breaks in the middle
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Lane.entries.forEach { l ->
+        val narrow = maxWidth < 125.dp * lanes.size       // then the letter goes on top
+        val gap = if (narrow) 6.dp else 8.dp
+        // "Underground" never breaks in the middle: its size follows the width of a key, not only the phone's font size.
+        val small = with(LocalDensity.current) { minOf(12.sp.toPx(), ((maxWidth - gap * (lanes.size - 1)) / lanes.size - 10.dp).toPx() / 6.3f).toSp() }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            lanes.forEach { l ->
                 val on = l == lane
                 val ink = if (on) Juke.Cream else Juke.Walnut
                 val name = when (l) {
                     Lane.A -> tr("Calon hit", "Next hits")
                     Lane.B -> "Underground Indonesia"
                     Lane.C -> "Underground global"
+                    Lane.D -> tr("Temuan sendiri", "My finds")
                 }
-                Key({ onLane(l) }, Modifier.weight(1f), color = if (on) Juke.lane(l) else Juke.Cream, pressed = on, height = if (narrow) 72.dp else 56.dp) {
+                Key({ onLane(l) }, Modifier.weight(1f), color = if (on) Juke.lane(l) else Juke.Cream, pressed = on, height = if (narrow) 72.dp else 56.dp, side = if (narrow) 4.dp else 8.dp) {
                     if (narrow) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(l.name, color = ink, fontFamily = FontMarquee, fontSize = 21.sp, lineHeight = 24.sp)
-                            Text(name, color = ink, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp, textAlign = TextAlign.Center)
+                            Text(name, color = ink, fontFamily = FontBody, fontWeight = FontWeight.Bold, fontSize = small, lineHeight = small * 1.17f, textAlign = TextAlign.Center)
                         }
                     } else {
                         Text(l.name, color = ink, fontFamily = FontMarquee, fontSize = 27.sp, lineHeight = 30.sp)
@@ -216,6 +221,7 @@ fun TitleStrip(p: Pick, color: Color, lit: Boolean, verdict: Verdict?, onOpen: (
             }
             val date = Fmt.date(p.firstRelease, lang)
             val note = listOfNotNull(
+                p.added?.let { tr("Ditambahkan ", "Added ") + Fmt.date(it, lang) },
                 p.genre?.let { genreName(it, lang) },
                 date?.let { tr("Rilis $it", "Released $it") },
                 p.lifetime?.let { Fmt.int(it, lang) + tr(" pendengar", " listeners") },
@@ -240,6 +246,7 @@ fun Stamp(v: Verdict, modifier: Modifier = Modifier) {
         "right" -> tr("✓ TEPAT", "✓ RIGHT") to Color(0xFF0D5A60)
         "wrong" -> tr("✕ MELESET", "✕ MISSED") to Juke.Cherry
         "open" -> tr("… MENUNGGU", "… WAITING") to Juke.PaperSoft
+        "already" -> tr("SUDAH DI TOP 50", "ALREADY IN TOP 50") to Juke.PaperSoft
         else -> tr("DATA KURANG", "NOT ENOUGH DATA") to Juke.PaperSoft
     }
     Text(

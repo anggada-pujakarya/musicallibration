@@ -71,7 +71,7 @@ jobs:
             echo "No signing key yet: creating one and committing it encrypted."
             keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias juke -keyalg RSA -keysize 4096 \
               -validity 36500 -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" \
-              -dname "CN=Music Predictioner, O=Snorbro, C=ID"
+              -dname "CN=Musicallibration, O=Snorbro, C=ID"
             openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$KS" -out signing/release.jks.enc -pass env:SIGNING_PASSPHRASE
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -92,15 +92,15 @@ jobs:
         run: |
           ./gradlew --no-daemon testDebugUnitTest assembleRelease -PappVersionName="$VERSION" -PappVersionCode="$VERSION_CODE"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Music-Predictioner-v$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/Musicallibration-v$VERSION.apk"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs "dist/Music-Predictioner-v$VERSION.apk" | head -5
+          "$BT/apksigner" verify --print-certs "dist/Musicallibration-v$VERSION.apk" | head -5
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
-          name: Music Predictioner v${{ env.VERSION }}
+          name: Musicallibration v${{ env.VERSION }}
           body_path: RELEASE_NOTES.md
           make_latest: true
-          files: dist/Music-Predictioner-v${{ env.VERSION }}.apk
+          files: dist/Musicallibration-v${{ env.VERSION }}.apk

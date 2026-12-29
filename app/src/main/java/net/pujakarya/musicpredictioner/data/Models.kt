@@ -21,7 +21,7 @@ data class SongLink(val url: String = "", val exact: Boolean = false)
 @Serializable
 data class SongLinks(val spotify: SongLink = SongLink(), val ytmusic: SongLink = SongLink())
 
-/** One title strip: a daily pick (A, B or C) or a line of the Indonesia top 50. */
+/** One title strip: a daily pick (A, B or C), one of your own finds (D) or a line of the Indonesia top 50. */
 @Serializable
 data class Pick(
     val code: String = "",
@@ -39,6 +39,9 @@ data class Pick(
     @SerialName("lifetime_listeners") val lifetime: Int? = null,
     val rank: Int? = null,
     val listeners: Int? = null,
+    /** Only on your own finds: the day the engine first saw it, and how it is doing. */
+    val added: String? = null,
+    val verdict: Verdict? = null,
 ) {
     /** What the strip shows as its code: "A1", or "#12" in the top 50. */
     val label: String get() = code.ifBlank { rank?.toString() ?: "-" }
@@ -61,18 +64,21 @@ data class Day(
     @SerialName("underground_id") val undergroundId: List<Pick> = emptyList(),
     @SerialName("underground_global") val undergroundGlobal: List<Pick> = emptyList(),
     val chart: List<Pick> = emptyList(),
+    val mine: List<Pick> = emptyList(),
 ) {
     fun lane(l: Lane): List<Pick> = when (l) {
         Lane.A -> hits
         Lane.B -> undergroundId
         Lane.C -> undergroundGlobal
+        Lane.D -> mine
     }
 
     /** True once 09:00 WIB has passed. A list with an unreadable time is shown rather than hidden forever. */
     fun visible(now: OffsetDateTime): Boolean = runCatching { !now.isBefore(OffsetDateTime.parse(visibleFrom)) }.getOrDefault(true)
 }
 
-enum class Lane { A, B, C }
+/** D holds the finds you add yourself. They are judged one by one, so a past day has none. */
+enum class Lane { A, B, C, D }
 
 @Serializable
 data class Verdict(val state: String = "open", val on: String? = null, val times: Double? = null)
@@ -90,6 +96,7 @@ data class Score(
     @SerialName("underground_id") val undergroundId: Tally = Tally(),
     @SerialName("underground_global") val undergroundGlobal: Tally = Tally(),
     val baseline: Tally = Tally(),
+    val mine: Tally = Tally(),
 )
 
 @Serializable

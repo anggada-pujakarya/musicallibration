@@ -1,4 +1,4 @@
-# Music Predictioner: rules for anyone (or any AI) changing this repo
+# Musicallibration: rules for anyone (or any AI) changing this repo
 
 - **$0 to run.** GitHub Actions, Releases and public data only. Nothing that needs a card.
 - **Legal sources only.** Spotify, YouTube, Shazam, TikTok, Hype Machine, Reddit and the Official Indonesia Chart are links. Never

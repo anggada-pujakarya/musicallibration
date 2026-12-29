@@ -1,4 +1,4 @@
-# Music Predictioner
+# Musicallibration
 
 Finds songs that may get big in Indonesia, and small artists who are really growing, in Indonesia and worldwide. Legal sources only.
 No music is hosted, downloaded or leaked here.
@@ -7,7 +7,7 @@ No music is hosted, downloaded or leaked here.
 
 ## Install
 
-1. On the phone, open [Releases](https://github.com/anggada-pujakarya/musicallibration/releases/latest) and tap `Music-Predictioner-vX.apk`.
+1. On the phone, open [Releases](https://github.com/anggada-pujakarya/musicallibration/releases/latest) and tap `Musicallibration-vX.apk`.
 2. Android asks once to allow installs from the browser. Allow it, then tap **Install**.
 3. Later versions: the app finds them itself, under **Setelan → Cek pembaruan** (Settings → Check for updates).
 

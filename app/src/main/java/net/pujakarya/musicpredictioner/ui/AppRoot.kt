@@ -206,7 +206,7 @@ private fun LeftPane(vm: AppViewModel, s: UiState, big: Boolean) {
                 else -> Rack(vm, s)
             }
         }
-        if (s.tab == Tab.PICKS || (s.tab == Tab.SCORE && s.past != null)) LaneKeys(s.lane, vm::lane)
+        if (s.tab == Tab.PICKS || (s.tab == Tab.SCORE && s.past != null)) LaneKeys(s.lane, if (s.tab == Tab.SCORE) Lane.entries - Lane.D else Lane.entries, vm::lane)
     }
 }
 
@@ -222,7 +222,7 @@ private fun ColumnScope.Rack(vm: AppViewModel, s: UiState) {
         item(key = "note") { ListNote(vm, s) }
         items(s.shown, key = { it.key }) { p ->
             TitleStrip(
-                p, color, lit = p.key == s.current?.key, verdict = verdicts[p.code],
+                p, color, lit = p.key == s.current?.key, verdict = verdicts[p.code] ?: p.verdict,
                 onOpen = { vm.pick(p) }, onSpotify = { openUrl(context, p.links.spotify.url) }, onYt = { openUrl(context, p.links.ytmusic.url) },
             )
         }
@@ -256,7 +256,14 @@ private fun ListNote(vm: AppViewModel, s: UiState) {
             if (s.loading) CircularProgressIndicator(Modifier.size(28.dp).padding(2.dp), color = Juke.Amber)
             else Key({ vm.refresh(manual = true) }, Modifier.fillMaxWidth(), color = Juke.Amber) { KeyText(tr("Coba lagi", "Try again")) }
         } else {
-            if (!d.ready && s.tab == Tab.PICKS) {
+            if (s.tab == Tab.PICKS && s.lane == Lane.D) {
+                val context = LocalContext.current
+                Body(
+                    tr("Lagu dan artis yang kamu tambahkan sendiri. Tidak memengaruhi daftar A, B dan C.", "Songs and artists you added yourself. They never change lists A, B and C."),
+                    Modifier.padding(horizontal = 6.dp), Juke.Glow, 14.sp,
+                )
+                Key({ vm.findsSheetOrAsk()?.let { openUrl(context, it) } }, Modifier.fillMaxWidth(), color = Juke.Amber) { KeyText(tr("+ Tambah temuan", "+ Add a find")) }
+            } else if (!d.ready && s.tab == Tab.PICKS) {
                 Body(
                     tr(
                         "Mengumpulkan data: ${d.daysSaved} dari ${d.daysNeeded} hari. Urutan ini pemanasan, belum prediksi.",
@@ -268,7 +275,8 @@ private fun ListNote(vm: AppViewModel, s: UiState) {
             if (s.waiting && s.tab == Tab.PICKS) Body(tr("Daftar baru dibuka pukul 09.00 WIB.", "The new list opens at 09.00 WIB."), Modifier.padding(horizontal = 6.dp), Juke.Glow, 14.sp)
             if (s.shown.isEmpty()) {
                 Body(
-                    if (s.tab == Tab.PICKS && s.lane == Lane.A) tr("Belum ada lagu yang naik cukup jelas untuk dipilih.", "No song is climbing clearly enough to pick yet.")
+                    if (s.tab == Tab.PICKS && s.lane == Lane.D) tr("Belum ada temuan. Yang baru muncul di sini setelah dicek.", "No finds yet. New ones show up here once they are checked.")
+                    else if (s.tab == Tab.PICKS && s.lane == Lane.A) tr("Belum ada lagu yang naik cukup jelas untuk dipilih.", "No song is climbing clearly enough to pick yet.")
                     else tr("Belum ada yang memenuhi syarat di daftar ini.", "Nothing qualifies for this list yet."),
                     Modifier.padding(6.dp),
                 )
@@ -325,9 +333,10 @@ private fun DetailPane(vm: AppViewModel, s: UiState, modifier: Modifier) {
         }
         p.why?.let {
             Paper {
-                Body(tr("Kenapa yang ini?", "Why this one?"), color = Juke.Cherry, size = 16.sp, bold = true)
+                Body(if (p.added != null) tr("Kabarnya sekarang", "How it is doing") else tr("Kenapa yang ini?", "Why this one?"), color = Juke.Cherry, size = 16.sp, bold = true)
                 Body(it.text(s.lang), color = Juke.Walnut)
-                if (source?.ready == false) Body(tr("Masih pemanasan, belum prediksi.", "Still warming up, not a prediction yet."), color = Juke.PaperSoft, size = 14.sp)
+                if (p.added != null) p.verdict?.let { v -> Stamp(v) }
+                else if (source?.ready == false) Body(tr("Masih pemanasan, belum prediksi.", "Still warming up, not a prediction yet."), color = Juke.PaperSoft, size = 14.sp)
             }
         }
         p.videoId?.let { YouTube(it) }
@@ -375,6 +384,7 @@ private fun ColumnScope.ScoreList(vm: AppViewModel, s: UiState) {
                     tr("Aturan sederhana", "Simple rule") to (score?.baseline ?: Tally()),
                     "B, underground Indonesia" to (score?.undergroundId ?: Tally()),
                     "C, underground global" to (score?.undergroundGlobal ?: Tally()),
+                    tr("D, temuan sendiri", "D, my finds") to (score?.mine ?: Tally()),
                 )
                 rows.forEach { (name, t) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -425,8 +435,9 @@ private fun HowPane(modifier: Modifier) {
             Body(tr("Cara menilai", "How picks are judged"), color = Juke.Cherry, size = 17.sp, bold = true)
             Body(tr("A tepat kalau lagunya masuk Top 50 kita dalam 28 hari.", "An A pick is right if the song enters our Top 50 within 28 days."), color = Juke.Walnut)
             Body(tr("B dan C tepat kalau rata-rata pendengar artisnya naik jadi 1,5 kali atau lebih dalam 28 hari berikutnya.", "B and C picks are right if the artist averages at least 1.5 times the listeners over the next 28 days."), color = Juke.Walnut)
+            Body(tr("D dinilai dengan aturan yang sama, 28 hari sejak kamu menambahkannya. Lagu yang waktu itu sudah di Top 50 tidak dihitung.", "D is judged by the same rules, for 28 days from when you added it. Songs already in the Top 50 by then don't count."), color = Juke.Walnut)
             Body(tr("Daftar yang sudah terbit dikunci dan tidak pernah diubah.", "A published list is locked and never changed."), color = Juke.Walnut)
-            Body(tr("\"Aturan sederhana\" memilih lagu dengan tambahan pendengar terbanyak. Mesin ini harus mengalahkannya.", "The \"simple rule\" picks whichever songs gained the most listeners. This engine has to beat it."), color = Juke.PaperSoft, size = 14.sp)
+            Body(tr("\"Aturan sederhana\" mengambil lagu yang paling dekat di bawah Top 50. Mesin ini harus mengalahkannya.", "The \"simple rule\" takes the songs closest below the Top 50. This engine has to beat it."), color = Juke.PaperSoft, size = 14.sp)
         }
     }
 }
@@ -455,12 +466,26 @@ private fun ColumnScope.SettingsList(vm: AppViewModel, s: UiState, big: Boolean)
             Toggle(tr("Notifikasi pukul 09.00 WIB", "Notification at 09.00 WIB"), tr("Saat daftar baru sudah ada. Bisa terlambat beberapa menit.", "When the new list is in. It can be a few minutes late."), s.notify) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.notify(on)
             }
-            Body(tr("Widget: tekan lama layar utama, pilih Widget, lalu Music Predictioner.", "Widget: press and hold the home screen, choose Widgets, then Music Predictioner."), color = Juke.PaperSoft, size = 13.5.sp)
+            Body(tr("Widget: tekan lama layar utama, pilih Widget, lalu Musicallibration.", "Widget: press and hold the home screen, choose Widgets, then Musicallibration."), color = Juke.PaperSoft, size = 13.5.sp)
+        }
+        Paper {
+            var sheet by remember(s.findsSheet) { mutableStateOf(s.findsSheet) }
+            Body(tr("Temuan sendiri", "My finds"), color = Juke.Cherry, size = 16.sp, bold = true)
+            Body(tr("Catat lagu atau artis temuanmu di Google Sheet. Tempel link-nya di sini supaya tombol Tambah temuan membukanya.", "Write down the songs or artists you find in your Google Sheet. Paste its link here, so the Add a find button opens it."), color = Juke.Walnut)
+            OutlinedTextField(
+                sheet, { sheet = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Link Google Sheet", "Google Sheet link"), fontFamily = FontBody) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Juke.Walnut, unfocusedTextColor = Juke.Walnut, focusedLabelColor = Juke.Cherry, unfocusedLabelColor = Juke.PaperSoft,
+                    focusedBorderColor = Juke.Cherry, unfocusedBorderColor = Juke.PaperSoft, cursorColor = Juke.Cherry,
+                ),
+            )
+            Key({ vm.findsSheet(sheet) }, Modifier.fillMaxWidth(), color = Juke.Lit, enabled = sheet.trim() != s.findsSheet) { KeyText(tr("Simpan link", "Save link")) }
         }
         Paper {
             Body(tr("Simpan ke playlist Spotify", "Save to a Spotify playlist"), color = Juke.Cherry, size = 16.sp, bold = true)
             if (s.spotifyOn) {
-                Body(tr("Tersambung. Lagu masuk ke playlist pribadi \"Music Predictioner\".", "Connected. Songs go into your private \"Music Predictioner\" playlist."), color = Juke.Walnut)
+                Body(tr("Tersambung. Lagu masuk ke playlist pribadi \"Musicallibration\".", "Connected. Songs go into your private \"Musicallibration\" playlist."), color = Juke.Walnut)
                 Toggle(tr("Simpan 10 calon hit tiap hari", "Save the 10 next hits every day"), tr("Saat kamu membuka aplikasi dan daftarnya baru.", "When you open the app and the list is new."), s.spotifyAuto, onChange = vm::spotifyAuto)
                 Key(vm::spotifyOff, Modifier.fillMaxWidth(), color = Juke.Lit) { KeyText(tr("Putuskan Spotify", "Disconnect Spotify")) }
             } else {

@@ -189,9 +189,9 @@ class Spotify(private val prefs: Prefs, private val http: OkHttpClient = Http) {
     private fun playlist(): String {
         prefs.spotifyPlaylist.takeIf { it.isNotBlank() }?.let { return it }
         val body = buildJsonObject {
-            put("name", "Music Predictioner")
+            put("name", "Musicallibration")
             put("public", false)
-            put("description", "Picks saved from the Music Predictioner app")
+            put("description", "Picks saved from the Musicallibration app")
         }
         val made = call(Request.Builder().url("https://api.spotify.com/v1/me/playlists").post(body.toString().toRequestBody(JSON)))
         return AppJson.decodeFromString(SpId.serializer(), made).id.also { prefs.spotifyPlaylist = it }

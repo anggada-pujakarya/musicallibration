@@ -143,6 +143,17 @@ def main():
     notes, now = [], dt.datetime.now(dt.timezone.utc)
     path = lambda *p: os.path.join(o.out, *p)
 
+    # The owner's finds come along with a run that their Google Sheet started. Any other run keeps the ones we have.
+    from . import finds as own
+    mine, changed = load(path("finds.json"), []), False
+    try:
+        rows = own.read(os.environ.get("FINDS"))
+        before = json.dumps(mine)
+        mine = own.merge(mine, rows, now.astimezone(WIB).date().isoformat())
+        changed = json.dumps(mine) != before
+    except ValueError as e:
+        notes.append(f"The finds could not be read, the saved ones stay: {e}")
+
     def refresh(old):
         """Reads the weekly artist file. When that fails, the list we have stays in use."""
         tmp = tempfile.mkdtemp()
@@ -183,7 +194,7 @@ def main():
     todo = [d for d in list(online.items())[-o.days:] if not done(d[0])]
     if o.scheduled:
         t = load(path("today.json"), {})
-        if not todo and t.get("date") == now.astimezone(WIB).date().isoformat() and t.get("newest_day") == max(online, default=None):
+        if not changed and not todo and t.get("date") == now.astimezone(WIB).date().isoformat() and t.get("newest_day") == max(online, default=None):
             print("Today's list is already up to date.\nDAYS LEFT 0")
             return
     for day, (g, size) in reversed(todo):       # newest first, so today's list never waits for old days
@@ -269,7 +280,7 @@ def main():
                 r["reach"] = reach.get(r["id"])
         except Exception as e:
             notes.append(f"Lifetime listeners failed: {type(e).__name__}: {e}")
-    from . import genres, outcomes, picks as picker
+    from . import finds as own, genres, outcomes, picks as picker
     songs = load(path("songs_info.json"), {})
 
     def facts(recs):
@@ -294,18 +305,32 @@ def main():
             today = load(locked)         # a locked day never changes, even if the job runs again
         elif today["newest_day"] >= want or late:      # a run in the middle of the night must not lock a list on older numbers
             save(locked, today)
+
+    all_days = [load(path("days", n)) for n in names[-KEEP_DAYS:]]
+    clean.one_row_per_song(all_days, same)
+    here = now.astimezone(WIB).date()
+    top = own.tops(all_days) if mine else None
+    for f in mine:
+        own.locate(f, all_days)
+        own.judge(f, all_days, here, top)
+    today["mine"] = own.strips(mine, days, sources.Details(songs, now.date(), minutes=3), facts)       # beside the locked lists, never in them
+    save(path("songs_info.json"), songs)
+    genres.fill(known_genres, [x["artist_id"] for x in today["mine"] if x["artist_id"]], here)
+    save(path("genres.json"), known_genres)
+    for x in today["mine"]:
+        x["genre"] = (known_genres.get(x["artist_id"]) or [None])[0]
+    save(path("finds.json"), mine)
+    save(path("sheet.json"), {"made": now.isoformat(timespec="seconds"), "rows": own.for_sheet(mine, today["mine"])})
     save(path("today.json"), today)
 
     results = load(path("results.json"), {"days": []})
     final = {j["date"]: j for j in results["days"] if j["closed"]}      # a closed day keeps its verdict for good
-    all_days = [load(path("days", n)) for n in names[-KEEP_DAYS:]]
-    clean.one_row_per_song(all_days, same)
     folder = path("picks")
     for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if n[:10] not in final:
             final[n[:10]] = outcomes.judge(load(path("picks", n)), all_days, dt.date.fromisoformat(today["date"]))
     judged = [final[d] for d in sorted(final)]
-    save(path("results.json"), {"updated": now.isoformat(timespec="seconds"), "score": outcomes.scoreboard(judged), "days": judged})
+    save(path("results.json"), {"updated": now.isoformat(timespec="seconds"), "score": {**outcomes.scoreboard(judged), "mine": own.score(mine)}, "days": judged})
     md = report(days, rows, picks, notes)
     with open(path("report.md"), "w", encoding="utf-8") as f:
         f.write(md)

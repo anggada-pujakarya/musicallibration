@@ -18,7 +18,7 @@ val Http: OkHttpClient by lazy {
         .addNetworkInterceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder()
-                    .header("User-Agent", "MusicPredictioner/${BuildConfig.VERSION_NAME} (+https://github.com/${BuildConfig.GITHUB_REPO})")
+                    .header("User-Agent", "Musicallibration/${BuildConfig.VERSION_NAME} (+https://github.com/${BuildConfig.GITHUB_REPO})")
                     .build(),
             )
         }
@@ -67,6 +67,11 @@ class Prefs(context: Context) {
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0L)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
+
+    /** The person's own Google Sheet with finds. Only opened, never read by the app. */
+    var findsSheet: String
+        get() = sp.getString("findsSheet", "") ?: ""
+        set(v) = sp.edit().putString("findsSheet", v.trim()).apply()
 
     var spotifyClientId: String
         get() = sp.getString("spotifyClientId", "") ?: ""

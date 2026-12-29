@@ -5,7 +5,7 @@ import time
 
 import requests
 
-UA = "MusicPredictioner/0.1 (+https://github.com/anggada-pujakarya/musicallibration)"
+UA = "Musicallibration/0.1 (+https://github.com/anggada-pujakarya/musicallibration)"
 S = requests.Session()
 S.headers["User-Agent"] = UA
 

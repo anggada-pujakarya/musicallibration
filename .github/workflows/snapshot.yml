@@ -13,6 +13,13 @@ on:
       days:
         description: 'How many past days to fill in (ListenBrainz keeps about 15)'
         default: '14'
+      # The next two are filled in by scheduler/Code.gs, the script in the owner's Google Sheet.
+      finds:
+        description: 'Own finds as JSON. Leave empty to keep the saved ones'
+        default: ''
+      morning:
+        description: 'true = wait for the new file and do nothing if the list is up to date'
+        default: ''
 
 permissions:
   contents: write
@@ -25,7 +32,8 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     env:
-      FLAGS: ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+      FLAGS: ${{ (github.event_name == 'schedule' || inputs.morning == 'true') && '--scheduled' || '' }}
+      FINDS: ${{ inputs.finds }}      # only ever read as text by engine/finds.py
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v5
