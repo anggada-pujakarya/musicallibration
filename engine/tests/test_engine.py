@@ -14,6 +14,12 @@ ID1, ID2, G1 = "670819eb-9d1a-4f54-baf1-738bf3b33015", "bca05979-5463-4409-8c4d-
 DAY = "2026-12-26"
 
 
+@pytest.fixture(autouse=True)
+def no_real_finds(monkeypatch):
+    """The daily job hands the owner's finds over in this variable. A test that picked them up once stopped every run from the sheet."""
+    monkeypatch.delenv("FINDS", raising=False)
+
+
 def rows():
     t = dt.datetime(2026, 12, 26, 12, tzinfo=dt.timezone.utc)
     r = lambda u, name, ids, song, rec, when=t: dict(
@@ -319,7 +325,18 @@ def test_an_artist_find_is_judged_after_28_days():
     assert f[0]["state"] == "unknown"                    # too few days to say
 
 
+def test_a_find_nobody_here_plays_still_says_something():
+    days = finds_days(dt.date(2026, 12, 10), 14, lambda j: 17)
+    for d in days:
+        d["chart"] = [x for x in d["chart"] if x["rec"] != "r1"]
+    f = finds.merge([], [{"artist": "Kunto", "song": "Senja", "link": ""}, {"artist": "Sophia", "song": "X", "link": ""}], "2026-12-29")
+    x = finds.strips(f, days, lambda *a: {"links": {}, "first": None}, lambda recs: {})
+    assert x[1]["why"]["en"] == "No listeners in our Indonesia data yet. Worldwide, Kunto has about 17 a day. It is checked again every morning."
+    assert x[0]["why"]["id"] == "Belum ada pendengar di data Indonesia kita. Dicek lagi tiap pagi."
+
+
 def test_links_people_paste():
+    assert finds.own_link("https://open.spotify.com/track/1cY0ubkV69A9G77mozmaSt/") == {"spotify": {"url": "https://open.spotify.com/track/1cY0ubkV69A9G77mozmaSt", "exact": True}}
     yt = {"ytmusic": {"url": "https://music.youtube.com/watch?v=abcdefghijk", "exact": True}}
     for u in ("https://youtu.be/abcdefghijk?si=x", "https://www.youtube.com/watch?v=abcdefghijk&t=3", "https://music.youtube.com/watch?list=1&v=abcdefghijk"):
         assert finds.own_link(u) == yt

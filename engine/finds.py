@@ -13,8 +13,8 @@ from . import clean, picks, run, sources
 
 MOST, LONGEST, WINDOW, GROWTH, MIN_SEEN = 100, 120, 28, 1.5, 21
 SPLIT = re.compile(r"\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bdan\b|\band\b)\s*", re.I)
-LINKS = ((re.compile(r"^https://open\.spotify\.com/(?:intl-[a-z]+/)?track/([A-Za-z0-9]{22})(?:[?#].*)?$"), "spotify", "https://open.spotify.com/track/{}"),
-         (re.compile(r"^https://(?:(?:music|www|m)\.youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/)([\w-]{11})(?:[&?#].*)?$"), "ytmusic", "https://music.youtube.com/watch?v={}"))
+LINKS = ((re.compile(r"^https://open\.spotify\.com/(?:intl-[a-z]+/)?track/([A-Za-z0-9]{22})/?(?:[?#].*)?$"), "spotify", "https://open.spotify.com/track/{}"),
+         (re.compile(r"^https://(?:(?:music|www|m)\.youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/)([\w-]{11})/?(?:[&?#].*)?$"), "ytmusic", "https://music.youtube.com/watch?v={}"))
 
 
 def read(raw):
@@ -103,6 +103,13 @@ def tops(days):
     return [{x["rec"] for x in run.indonesia_chart(days[max(0, i - 6):i + 1], 50)} for i in range(len(days))]
 
 
+def worldwide(f, days):
+    """Average listeners a day of the artist among everyone, for a find our Indonesian listeners have not played."""
+    name = clean.title_key(f["artist"])
+    row = [max((a["listeners"] for a in d["artists"] if a["id"] == f.get("artist_id") or a["name"] and clean.title_key(a["name"]) == name), default=0) for d in days]
+    return round(sum(row) / len(row)) if row else 0
+
+
 def judge(f, days, today, top=None):
     """Changes only open finds. "already" means it was in the top 50 when it was added, so it proves nothing."""
     if f["state"] != "open" or not days:
@@ -153,7 +160,11 @@ def strips(finds, days, details, facts):
             place = chart.get(f.get("rec"))
             reason = picks.why(*picks.per_day(row), seen, [f"Now number {place} in the Top 50"] if place else [], [f"Sekarang nomor {place} di Top 50"] if place else [])
         else:
-            reason = {"en": "No listeners in our Indonesia data yet. It is checked again every morning.", "id": "Belum ada pendengar di data Indonesia kita. Dicek lagi tiap pagi."}
+            en, idn = ["No listeners in our Indonesia data yet"], ["Belum ada pendengar di data Indonesia kita"]
+            if f["song"] and (n := worldwide(f, days[-7:])):
+                en.append(f"Worldwide, {f['artist']} has about {n} a day")
+                idn.append(f"Di seluruh dunia, {f['artist']} punya sekitar {n} per hari")
+            reason = {"en": ". ".join([*en, "It is checked again every morning."]), "id": ". ".join([*idn, "Dicek lagi tiap pagi."])}
         x = picks.strip(f"D{f['n']}", f["artist"], f["song"], picks.cover(f["rec"], f.get("release"), known) if f.get("rec") else None, f.get("rec"),
                         {"links": {**d["links"], **own_link(f["link"])}, "first": first}, reason, [], row if any(row) else [], f.get("artist_id"))
         out.append({**x, "added": f["since"], "verdict": {"state": f["state"], "on": f.get("on")}})

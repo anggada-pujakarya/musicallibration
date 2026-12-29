@@ -16,6 +16,7 @@ const WORKFLOW = 'snapshot.yml';
 const TAB = 'Temuan';
 const ZONE = 'Asia/Jakarta';
 const MAX_ROWS = 100;
+const DATA = 'https://raw.githubusercontent.com/' + REPO + '/data/';
 
 // Columns are found by these names, so they can be moved around. New ones are added at the end.
 const COL = {
@@ -93,6 +94,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   // Google starts these within 15 minutes of the time given.
   timer('morning', 7, 45);        // the job waits for the new file, and makes the list by about 08:50 at the latest
+  timer('secondTry', 8, 20);      // GitHub sometimes leaves a run waiting in its queue
   timer('getResults', 9, 30);
   timer('morning', 10, 45);       // the data file sometimes comes online as late as 10:16
   tell('Timer terpasang. Daftar dibuat tiap pagi sekitar 07.45 WIB. / The timer is set for about 07:45 WIB every morning.');
@@ -104,6 +106,13 @@ function timer(name, hour, minute) {
 
 function morning() {
   start(true);
+}
+
+/** Asks again when today's list is not out yet. If the first run is busy after all, this one stops within a minute. */
+function secondTry() {
+  const r = UrlFetchApp.fetch(DATA + 'today.json', { muteHttpExceptions: true });
+  const today = Utilities.formatDate(new Date(), ZONE, 'yyyy-MM-dd');
+  if (r.getResponseCode() !== 200 || JSON.parse(r.getContentText()).date !== today) start(true);
 }
 
 function sendNow() {
@@ -119,8 +128,7 @@ function start(isMorning) {
 }
 
 function getResults() {
-  const url = 'https://raw.githubusercontent.com/' + REPO + '/data/sheet.json';
-  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch(DATA + 'sheet.json', { muteHttpExceptions: true });
   if (r.getResponseCode() === 404) return tell('Belum ada hasil. / No results yet.');
   if (r.getResponseCode() !== 200) throw new Error('GitHub HTTP ' + r.getResponseCode());
   const lock = LockService.getDocumentLock();
@@ -129,10 +137,15 @@ function getResults() {
     const sheet = prepareTab();
     const values = sheet.getDataRange().getValues();
     const at = columns(values[0]);
-    toWrite(values, JSON.parse(r.getContentText()).rows).forEach(function (x, i) {
+    const data = JSON.parse(r.getContentText());
+    const found = toWrite(values, data.rows);
+    found.forEach(function (x, i) {
       if (!x) return;
       ['code', 'state', 'perDay', 'since'].forEach(function (k) { sheet.getRange(i + 2, at[k] + 1).setValue(x[k]); });
     });
+    const n = found.filter(Boolean).length, all = toSend(values).length;
+    const when = Utilities.formatDate(new Date(data.made), ZONE, 'dd-MM HH:mm');
+    tell(n + ' dari ' + all + ' temuan sudah ada hasilnya (data ' + when + ' WIB). / ' + n + ' of ' + all + ' finds have results (data from ' + when + ' WIB).');
   } finally {
     lock.releaseLock();
   }

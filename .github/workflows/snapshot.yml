@@ -55,8 +55,9 @@ jobs:
       - run: pip install -r engine/requirements.txt pyarrow
         if: steps.gate.outputs.go == 'true'
 
+      # Only after a change. The same code has passed before, and a test must never cost anyone the morning list.
       - name: Unit tests
-        if: steps.gate.outputs.go == 'true'
+        if: github.event_name == 'push'
         run: python -m pytest -q
 
       - name: Get the saved days
