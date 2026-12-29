@@ -246,6 +246,14 @@ def test_morning_runs_wait_for_the_file_and_then_do_nothing(tmp_path, monkeypatc
     assert "already up to date" in capsys.readouterr().out and len(calls) == 2
 
 
+def test_two_empty_files_mean_the_day_is_missing(monkeypatch):
+    monkeypatch.setattr(lb_dump, "SEEN", {("2877", "20261228", "000002"): "599 MB, online x", ("2878", "20261228", "000002"): "0 MB, online x",
+                                          ("2879", "20261229", "000003"): "0 MB, online x"})
+    assert not lb_dump.will_not_come("2026-12-27") and not lb_dump.will_not_come("2026-12-28")
+    lb_dump.SEEN[("2880", "20261229", "000003")] = "0 MB, online x"
+    assert lb_dump.will_not_come("2026-12-28")
+
+
 def test_only_a_morning_run_works():
     at = lambda h, m, d=28: dt.datetime(2026, 12, d, h, m, tzinfo=when.WIB)
     old, new = {"date": "2026-12-27", "newest_day": "2026-12-26"}, {"date": "2026-12-28", "newest_day": "2026-12-27"}

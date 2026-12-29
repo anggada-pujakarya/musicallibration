@@ -65,6 +65,13 @@ def available_days():
     return pick_daily(dumps, size_of)
 
 
+def will_not_come(day):
+    """On a normal date one of the two files is real and arrives between 07:50 and 10:20 WIB. When both are there and empty, as on 23 and
+    29 December 2026, that day has no public file."""
+    made = (dt.date.fromisoformat(day) + dt.timedelta(days=1)).strftime("%Y%m%d")
+    return sum(g[1] == made and s.startswith("0 MB") for g, s in SEEN.items()) >= 2
+
+
 def download(g, folder):
     """Downloads one day, checks the published checksum and unpacks only the parquet files."""
     url, tar_path = spark_url(g), os.path.join(folder, "day.tar")
