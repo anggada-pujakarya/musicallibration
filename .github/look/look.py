@@ -55,6 +55,8 @@ def start():
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
 shell("wm density 420")
+shell("svc wifi disable; svc data disable")      # or the app replaces the sample with the real list
+time.sleep(3)
 for name, size in (("cover", "1080x1728"), ("inner", "2160x1620")):
     shell(f"wm size {size}")
     time.sleep(4)
@@ -64,17 +66,17 @@ for name, size in (("cover", "1080x1728"), ("inner", "2160x1620")):
     data()
     start()
     snap(f"{name}-1-picks")
-    tap("Padu Lara")
+    opened = tap("Padu Lara")
     snap(f"{name}-2-detail")
-    if name == "cover":
+    if name == "cover" and opened:
         shell("input keyevent 4")
     tap("Underground Indonesia")
     snap(f"{name}-3-lane-b")
     tap("Temuan sendiri")
     snap(f"{name}-3b-finds")
-    tap("Kita Lewati Berdua")
+    opened = tap("Kita Lewati Berdua")
     snap(f"{name}-3c-find")
-    if name == "cover":
+    if name == "cover" and opened:
         shell("input keyevent 4")
     tap("Top 50")
     snap(f"{name}-4-top50")

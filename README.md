@@ -15,12 +15,29 @@ No music is hosted, downloaded or leaked here.
 
 - **Pilihan (Picks):** lanes A, B and C with the reason, the climb line, Spotify and YouTube Music buttons, genre filter and story card.
 - **Top 50:** what listeners of Indonesian music played over the last 7 days.
+- **Temuan sendiri (My finds), lane D:** songs and artists you add yourself in a Google Sheet, judged by the same rules as the other lanes. They never
+  change lanes A, B and C.
 - **Skor (Score):** the time machine. Every locked list with its hits and misses, next to a simple baseline.
 - **Setelan (Settings):** text size, 09:00 WIB notification, Spotify playlist, updates, sources. Widget: press and hold the home screen.
 
 **Save to a Spotify playlist (optional, needs Spotify Premium).** At
 [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) create an app, tick **Web API**, set the Redirect URI to
 `musicpredictioner-login://callback`, then paste its Client ID in Settings. There is no secret, and the sign-in stays on the phone.
+
+## Own finds and a reliable morning (one-time setup)
+
+GitHub's own clock is often hours late, so a small script in a private Google Sheet starts the job at about 07:45 WIB. The same script sends your
+finds and writes their results back.
+
+1. On GitHub: **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Repository access: **Only select
+   repositories**, this one. Permissions: **Actions: Read and write**, nothing else. Choose the longest expiry you are comfortable with.
+2. In the Google Sheet: **Extensions → Apps Script**. Replace everything with [`scheduler/Code.gs`](scheduler/Code.gs) and save.
+3. In Apps Script: **Project Settings → Script Properties → Add**: name `GITHUB_TOKEN`, value = the token. It belongs nowhere else.
+4. Back in the editor, choose the function `setup`, press **Run** and allow access.
+5. In the app: **Setelan → Temuan sendiri**, paste the link of the sheet.
+
+When the token expires, Google emails you that the timer failed. Make a new one and replace the property. Artist, song and link become public with
+this repository. The private note never leaves the sheet.
 
 ## How it works
 
@@ -54,6 +71,8 @@ uninstall before the next version.
 `Look at the app` runs the app in an Android emulator, folded and unfolded, with made-up sample data, and puts the pictures on the `look` branch.
 
 ## Development
+
+`node scheduler/test.js` checks the sheet script.
 
 ```bash
 pip install -r engine/requirements.txt pyarrow

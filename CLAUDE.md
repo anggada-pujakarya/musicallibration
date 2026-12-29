@@ -29,8 +29,12 @@
 - **Playback.** Visible official YouTube player, or open in YouTube/Spotify. No downloads, no background audio.
 - **Daily at 09:00 WIB.** GitHub starts scheduled runs hours late or skips them (since late November 2026), so one is asked for every hour. `when.py`
   lets only one between 06:20 and 09:00 WIB, or a late one, do the work. `visible_from` makes the app reveal the list on time. A locked day never changes.
-- **Look: jukebox.** Picks are title strips with codes: A1 to A10 hits, B1 to B10 underground Indonesia, C1 to C10 underground global. Walnut,
+- **Lane D is the owner's own finds** (`finds.py`), typed in a private Google Sheet and sent by `scheduler/Code.gs`. They never influence A, B or C.
+  A find is dated by the first run that saw it, and a deleted miss still counts. Never send or publish the private note column.
+- **The name is Musicallibration.** The package `net.pujakarya.musicpredictioner`, the address `musicpredictioner-login://callback` and the signing key
+  keep the old name, or installed copies could not be updated.
+- **Look: jukebox.** Picks are title strips with codes: A1 to A10 hits, B1 to B10 underground Indonesia, C1 to C10 underground global, D1 and up own finds. Walnut,
   cherry red, amber glow, cream paper. Small text by default with a text-size slider. Original artwork only, no real jukebox model.
 - **Links.** Spotify first, YouTube Music second, on every strip. Exact link when MusicBrainz has one, otherwise a search link.
 - **App.** Indonesian and English for every string, Galaxy Z Fold8 Wide first, credit "Vibe-coded by Snorbro".
-- **Checks.** `python -m pytest -q`. Tests never use the network or the real clock for their results.
+- **Checks.** `python -m pytest -q` and `node scheduler/test.js`. Tests never use the network or the real clock for their results.

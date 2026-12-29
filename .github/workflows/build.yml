@@ -3,7 +3,7 @@ name: Build check
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'gradle/**', '*.gradle.kts', 'gradle.properties', '.github/workflows/build.yml']
+    paths: ['app/**', 'scheduler/**', 'gradle/**', '*.gradle.kts', 'gradle.properties', '.github/workflows/build.yml']
   pull_request:
   workflow_dispatch:
 
@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Test the sheet script
+        run: node scheduler/test.js
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
