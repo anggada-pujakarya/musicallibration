@@ -87,10 +87,9 @@ function onOpen() {
     .addToUi();
 }
 
-/** Run once. Makes the tab if needed, checks the token and sets the three daily timers. Safe to run again. */
+/** Run once. Makes the tab if needed, starts a first run to prove the token works, and sets the three daily timers. Safe to run again. */
 function setup() {
-  prepareTab();
-  github('get', '');      // stops here with a clear message when the token is wrong
+  start(false);      // stops here with a clear message when the token is wrong. Only reading would work with any token
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   // Google starts these within 15 minutes of the time given.
   timer('morning', 7, 45);        // the job waits for the new file, and makes the list by about 08:50 at the latest
@@ -115,7 +114,7 @@ function sendNow() {
 /** Starts the job with the finds. Returns how many were sent. */
 function start(isMorning) {
   const finds = toSend(prepareTab().getDataRange().getValues());
-  github('post', '/dispatches', { ref: 'main', inputs: { finds: JSON.stringify(finds), morning: isMorning ? 'true' : '' } });
+  github('/dispatches', { ref: 'main', inputs: { finds: JSON.stringify(finds), morning: isMorning ? 'true' : '' } });
   return finds.length;
 }
 
@@ -152,18 +151,16 @@ function prepareTab() {
   return sheet;
 }
 
-function github(method, path, body) {
+function github(path, body) {
   const token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
   if (!token) throw new Error('Isi GITHUB_TOKEN di Project Settings > Script Properties. / Add GITHUB_TOKEN in Project Settings > Script Properties.');
   const options = {
-    method: method,
+    method: 'post',
     headers: { Authorization: 'Bearer ' + token.trim(), Accept: 'application/vnd.github+json' },
+    contentType: 'application/json',
+    payload: JSON.stringify(body),
     muteHttpExceptions: true,
   };
-  if (body) {
-    options.contentType = 'application/json';
-    options.payload = JSON.stringify(body);
-  }
   const r = UrlFetchApp.fetch('https://api.github.com/repos/' + REPO + '/actions/workflows/' + WORKFLOW + path, options);
   const code = r.getResponseCode();
   if (code >= 200 && code < 300) return;

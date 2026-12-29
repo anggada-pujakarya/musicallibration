@@ -58,6 +58,10 @@ assert.deepStrictEqual([cells[1][at.code], cells[1][at.state], cells[1][at.perDa
 assert.deepStrictEqual([cells[3][at.code], cells[3][at.perDay]], ['D2', '-']);
 assert.strictEqual(cells[2][at.code] ?? '', ''); assert.strictEqual(cells[1][0], 'private!'); assert.strictEqual(cells[1][at.artist], ' Overnight ');
 
+// Setup proves that the key can really start the job. A key that can only read sets no timers.
+let readOnly = world([], (url, o) => (o.method === 'post' ? [403, 'x'] : [200, '{}']));
+assert.throws(() => readOnly.ctx.setup(), /Read and write/); assert.strictEqual(readOnly.timers.length, 0);
+
 // Problems are explained, and never show the token.
 for (const [code, words] of [[401, 'expired'], [403, 'Read and write'], [404, 'Read and write'], [500, 'HTTP 500']]) {
   const bad = world([[C.artist]], () => [code, 'x']);
