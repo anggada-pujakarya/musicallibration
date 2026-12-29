@@ -210,7 +210,7 @@ def test_whole_job_runs_twice_without_repeating_work(tmp_path, monkeypatch, caps
     run.main()
     out = capsys.readouterr().out
     assert "| 1 | Bernadya | A | 2 | 10 |" in out and "2026-12-25 failed" in out and "Pop Hari Ini failed" in out
-    assert "Indonesian artist list failed: RuntimeError: busy" in out and "DAYS LEFT 1" in out
+    assert "Indonesian artist list failed: RuntimeError: busy" in out and "DAYS LEFT 1" in out and "OLDER LEFT 1" in out
     run.main()
     assert calls.count("ok") == 2                                 # counted again, now with the full artist list
     run.main()

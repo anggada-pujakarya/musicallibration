@@ -343,6 +343,8 @@ def main():
     if art["complete"] and (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE and spent() < o.minutes:
         refresh(art)
     print("DAYS LEFT", len(left))
+    # Lets the workflow skip its second pass, which would only repeat all of this.
+    print("OLDER LEFT", sum(not done(d) for d in list(online)[-int(os.environ.get("DAYS") or 14):]))
 
 
 if __name__ == "__main__":

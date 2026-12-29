@@ -73,7 +73,11 @@ jobs:
       - name: Newest day
         if: steps.gate.outputs.go == 'true'
         timeout-minutes: 110
-        run: python -u -m engine.run --out data --days 1 $FLAGS
+        env:
+          DAYS: ${{ inputs.days || '14' }}
+        run: |
+          set -o pipefail
+          python -u -m engine.run --out data --days 1 $FLAGS | tee /tmp/newest.txt
 
       - name: Save the newest day
         if: always() && hashFiles('data/artists_id.json') != ''
@@ -90,6 +94,7 @@ jobs:
         timeout-minutes: 235
         run: |
           set -o pipefail
+          if grep -q '^OLDER LEFT 0$' /tmp/newest.txt; then echo 'No older days to count.'; exit 0; fi
           for round in 1 2 3 4 5; do
             python -u -m engine.run --out data --days "$DAYS" --minutes 40 $FLAGS | tee /tmp/round.txt
             bash .github/save-data.sh
