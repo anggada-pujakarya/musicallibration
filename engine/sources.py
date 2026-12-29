@@ -207,7 +207,7 @@ def song_details(rec, release=None):
 class Details:
     """Song details with a memory. MusicBrainz is often busy, so what it did answer is kept and the rest is asked again tomorrow."""
 
-    def __init__(self, cache, today, ask=song_details, minutes=8, clock=time.monotonic):
+    def __init__(self, cache, today, ask=song_details, minutes=2, clock=time.monotonic):
         self.cache, self.today, self.ask, self.clock, self.end, self.misses = cache, today, ask, clock, clock() + minutes * 60, 0
 
     def __call__(self, rec, release=None):
@@ -217,7 +217,7 @@ class Details:
         old = self.cache.get(rec)
         if old and (self.today - dt.date.fromisoformat(old["asked"])).days < 21:
             return old
-        if self.misses < 6 and self.clock() < self.end:
+        if self.misses < 3 and self.clock() < self.end:
             try:
                 self.cache[rec] = {**self.ask(rec, release), "asked": self.today.isoformat()}
                 self.misses = 0

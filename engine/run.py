@@ -313,7 +313,7 @@ def main():
     for f in mine:
         own.locate(f, all_days)
         own.judge(f, all_days, here, top)
-    today["mine"] = own.strips(mine, days, sources.Details(songs, now.date(), minutes=3), facts)       # beside the locked lists, never in them
+    today["mine"] = own.strips(mine, days, sources.Details(songs, now.date(), minutes=1), facts)       # beside the locked lists, never in them
     save(path("songs_info.json"), songs)
     genres.fill(known_genres, [x["artist_id"] for x in today["mine"] if x["artist_id"]], here)
     save(path("genres.json"), known_genres)
@@ -342,6 +342,7 @@ def main():
     # Last, so a slow download never delays today's list.
     if art["complete"] and (now.date() - dt.date.fromisoformat(art["updated"])).days >= ARTISTS_MAX_AGE and spent() < o.minutes:
         refresh(art)
+    print(f"Finished in {spent():.1f} min")
     print("DAYS LEFT", len(left))
     # Lets the workflow skip its second pass, which would only repeat all of this.
     print("OLDER LEFT", sum(not done(d) for d in list(online)[-int(os.environ.get("DAYS") or 14):]))

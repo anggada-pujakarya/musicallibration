@@ -45,7 +45,7 @@ jobs:
           git fetch -q --depth 1 origin data || true
           (git show FETCH_HEAD:today.json 2>/dev/null || echo '{}') | python3 engine/when.py >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: steps.gate.outputs.go == 'true'
         with:
           python-version: '3.12'

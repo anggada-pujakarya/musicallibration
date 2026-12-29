@@ -36,18 +36,22 @@ def lookup(artist_id):
     return family([g["name"] for g in sorted(b.get("genres") or [], key=lambda g: -g.get("count", 0))])
 
 
-def fill(cache, artist_ids, today, ask=lookup, minutes=10, clock=time.monotonic):
-    """Looks up artists we do not know yet, or not lately. `cache` is {id: [family or None, 'YYYY-MM-DD']} and is changed in place."""
-    end = clock() + minutes * 60
+def fill(cache, artist_ids, today, ask=lookup, minutes=2, clock=time.monotonic):
+    """Looks up artists we do not know yet, or not lately. `cache` is {id: [family or None, 'YYYY-MM-DD']} and is changed in place.
+
+    These are extras: a busy MusicBrainz must not hold up the list, so what is missing is asked again on the next run."""
+    end, misses = clock() + minutes * 60, 0
     for a in dict.fromkeys(artist_ids):
         old = cache.get(a)
         if old and (today - type(today).fromisoformat(old[1])).days < REFRESH_DAYS:
             continue
-        if clock() > end:
+        if clock() > end or misses >= 2:
             break
         try:
             cache[a] = [ask(a), today.isoformat()]
+            misses = 0
         except RuntimeError as e:
+            misses += 1
             print("Genre:", e)
         time.sleep(1.2)
     return cache
