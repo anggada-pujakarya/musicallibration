@@ -10,7 +10,8 @@
 - **Listener numbers never leave `lb_dump.py`.** Save counts only.
 - **Count people, not plays.** Fan streaming campaigns fill ListenBrainz's own chart, so never rank by plays.
 - **Two underground lanes:** Indonesia and Global. ListenBrainz has few Indonesian listeners, so big pop and dangdut names can look
-  tiny there. Never call an artist "underground" from ListenBrainz numbers alone; drop AMI nominees and other known names.
+  tiny there. Never call an artist "underground" from ListenBrainz numbers alone; drop AMI nominees and other known names
+  (`KNOWN` in `clean.py`). That list is for the underground lanes only: a big name in the top 50 or the hit lane has earned its place.
 - **"Listeners of Indonesian music" is one day of listening,** never a guess about a person. The group is not saved anywhere.
 - **Match by name only when the name is unique in MusicBrainz worldwide.** Otherwise Korea's SEVENTEEN counts for Indonesia's Seventeen.
 - **One download connection to MetaBrainz, never more.** Their server sends about 0.9 MB/s. Resume and save as you go instead.
